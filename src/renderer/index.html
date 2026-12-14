@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="tr" data-theme="titanium">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' data: blob:;" />
+  <title>J.A.R.V.I.S. // MK.IX PRECISION AVIONICS</title>
+  <link rel="stylesheet" href="./styles/hud.css" />
+  <script src="./js/theme-init.js"></script>
+</head>
+<body>
+  <!-- MINI FLOATING 3D NEURAL CORE WIDGET -->
+  <div id="miniWidget" class="mini-widget hidden">
+    <canvas id="miniReactorCanvas" width="204" height="204"></canvas>
+    <div class="mini-controls">
+      <button id="miniAbortBtn" class="mini-btn abort hidden" title="Otonom Gorevi Durdur (Ctrl+Shift+X)" aria-label="Otonom Gorevi Durdur">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1" /></svg>
+      </button>
+      <button id="miniMicMuteBtn" class="mini-btn" title="Mikrofonu Kapat / Ac" aria-label="Mikrofonu Kapat veya Ac">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+      </button>
+      <button id="miniExpandBtn" class="mini-btn" title="Tam Kokpite Don" aria-label="Tam Kokpite Don">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" y1="3" x2="14" y2="10"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+      </button>
+      <button id="miniMicBtn" class="mini-btn mic" title="Sohbeti Baslat / Durdur (Alt+Space)" aria-label="Sohbeti Baslat veya Durdur">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>
+      </button>
+    </div>
+    <div id="miniStatusLabel" class="mini-status">BEKLEMEDE</div>
+  </div>
+
+  <!-- FULL MARK IX PRECISION AVIONICS COCKPIT -->
+  <div id="hudShell" class="hud-shell">
+    <!-- Subtle micro-dot engineering grid -->
+    <div class="hud-microdot-grid" aria-hidden="true"></div>
+    <!-- 10px 1px L-shaped optical corner alignment marks -->
+    <span class="corner-mark cm-tl" aria-hidden="true"></span>
+    <span class="corner-mark cm-tr" aria-hidden="true"></span>
+    <span class="corner-mark cm-bl" aria-hidden="true"></span>
+    <span class="corner-mark cm-br" aria-hidden="true"></span>
+
+    <!-- TOP AVIONIC STRIP (38px single row, frameless hairline bottom) -->
+    <header class="av-topbar">
+      <!-- Left: Brand + MK.IX + Compact Technical Metadata -->
+      <div class="av-brand-group">
+        <span class="pulse-dot" id="connDot" aria-hidden="true"></span>
+        <span class="brand-wordmark">J.A.R.V.I.S.</span>
+        <span class="av-divider" aria-hidden="true"></span>
+        <span class="brand-serial">MK.IX</span>
+        <span class="av-divider" aria-hidden="true"></span>
+        <div class="meta-inline" aria-label="Aktif sistem durumu">
+          <span id="activeModelBadge" class="meta-token meta-primary">G4-LIVE</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="activeControlBadge" class="meta-token">OTONOM</span>
+          <span class="meta-sep" aria-hidden="true">·</span>
+          <span id="wakeBadge" class="meta-token">ONNX</span>
+          <span id="activePersonaBadge" class="sr-only">KLASİK JARVIS</span>
+        </div>
+      </div>
+
+      <!-- Center: Inline 2px Micro-Telemetry Strip (Replaces 2x2 Donut Charts) -->
+      <div class="av-telemetry" aria-label="Sistem telemetrisi">
+        <div class="tm-unit" id="tmCpu">
+          <div class="tm-row">
+            <span class="tm-lbl">CPU</span>
+            <span id="valCpu" class="tm-val">0%</span>
+          </div>
+          <div class="tm-track"><div id="barCpu" class="tm-fill"></div></div>
+        </div>
+
+        <div class="tm-unit" id="tmRam">
+          <div class="tm-row">
+            <span class="tm-lbl">RAM</span>
+            <span id="valRam" class="tm-val">0%</span>
+            <span id="subRam" class="tm-sub">0/16G</span>
+          </div>
+          <div class="tm-track"><div id="barRam" class="tm-fill"></div></div>
+        </div>
+
+        <div class="tm-unit" id="tmGpu">
+          <div class="tm-row">
+            <span class="tm-lbl">GPU</span>
+            <span id="valGpu" class="tm-val">0%</span>
+            <span id="subGpu" class="tm-sub">--°C</span>
+          </div>
+          <div class="tm-track"><div id="barGpu" class="tm-fill"></div></div>
+        </div>
+
+        <div class="tm-unit" id="tmBat">
+          <div class="tm-row">
+            <span class="tm-lbl">PİL</span>
+            <span id="valBat" class="tm-val">100%</span>
+            <span id="subBat" class="tm-sub">GÜÇ</span>
+          </div>
+          <div class="tm-track"><div id="barBat" class="tm-fill"></div></div>
+        </div>
+      </div>
+
+      <!-- Right: Digital Clock + Weather + Minimal Vector Icon Actions -->
+      <div class="av-right-group">
+        <div class="av-env">
+          <span id="hudClock" class="av-clock">00:00:00</span>
+          <span id="hudDate" class="sr-only">--</span>
+          <span class="av-divider" aria-hidden="true"></span>
+          <span class="av-weather" id="weatherBox">
+            <span id="weatherCity">Istanbul</span>
+            <span class="meta-sep" aria-hidden="true">·</span>
+            <span id="weatherSummary">--°C</span>
+          </span>
+        </div>
+
+        <div class="av-actions">
+          <button id="btnVisionQuick" class="av-icon-btn" title="Anlik Ekran Analizi" aria-label="Anlik Ekran Analizi">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+          <button id="btnTopMicMute" class="av-icon-btn" title="Mikrofonu Kapat / Ac" aria-label="Mikrofonu Kapat veya Ac">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+            <span id="topMicMuteText" class="sr-only">MİKROFON AÇIK</span>
+          </button>
+          <button id="btnMiniMode" class="av-icon-btn" title="Mini Cekirdek Modu" aria-label="Mini Cekirdek Modu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="13" y="13" width="6" height="6" rx="1"/></svg>
+          </button>
+          <button id="btnSettings" class="av-icon-btn" title="Sistem Ayarlari" aria-label="Sistem Ayarlari">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </button>
+          <span class="av-divider" aria-hidden="true"></span>
+          <button id="btnWinMin" class="av-icon-btn" title="Pencereyi Kucult" aria-label="Pencereyi Kucult">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <button id="btnWinClose" class="av-icon-btn danger" title="Tepsiye Gizle" aria-label="Tepsiye Gizle">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- AUTONOMOUS LIVE TELEMETRY BAND (Floats right beneath Top Strip) -->
+    <div id="autoBanner" class="auto-banner hidden" role="status" aria-live="polite">
+      <div class="auto-banner-left">
+        <span class="auto-pulse" aria-hidden="true"></span>
+        <span class="auto-tag">OTONOM YÜRÜTME</span>
+        <span id="autoBannerText" class="auto-text">Otonom ekran gorevi calisiyor...</span>
+      </div>
+      <button id="btnAbortAuto" class="abort-btn" title="Ctrl+Shift+X">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+        <span>ACİL DURDUR</span>
+      </button>
+    </div>
+
+    <!-- MAIN ASYMMETRIC COMMAND COCKPIT -->
+    <main class="cockpit-main">
+      <!-- CENTER SPATIAL STAGE (70% Open Matte Breathing Space) -->
+      <section class="spatial-stage" aria-label="Noral Cekirdek Sahnesi">
+        <!-- Routine Briefing Toast -->
+        <div id="routineToast" class="routine-toast hidden" role="status">
+          <div class="routine-toast-head">
+            <span id="routineToastTitle">PROGRAMLI BRİFİNG</span>
+            <button id="btnDismissRoutineToast" class="ghost-micro-btn">KAPAT</button>
+          </div>
+          <div id="routineToastBody" class="routine-toast-body"></div>
+        </div>
+
+        <!-- Frameless Floating 3D Procedural Neural Core -->
+        <div class="core-viewport">
+          <div class="core-canvas-wrap">
+            <canvas id="arcReactorCanvas" width="420" height="420"></canvas>
+          </div>
+          <div class="core-readout">
+            <div class="core-state-row">
+              <span id="coreStateDot" class="core-state-dot" aria-hidden="true"></span>
+              <div id="coreStateText" class="core-state">BEKLEMEDE</div>
+            </div>
+            <div id="coreSubText" class="core-sub">Sohbet için "Hey Jarvis" veya "Jarvis" deyin ya da komuta çubuğunu kullanın</div>
+          </div>
+          <!-- Frameless Cinematic Live Subtitle Stream -->
+          <div class="caption-field">
+            <div id="liveCaption" class="live-caption">Sistemler hazır. Sıfır-token uyandırma devrede.</div>
+          </div>
+        </div>
+
+        <!-- BOTTOM FLOATING PRECISION DOCK (max-width: 680px) -->
+        <div class="dock-zone">
+          <div class="precision-dock">
+            <button id="btnVoiceMain" class="dock-voice-btn" title="Canli Sesli Sohbeti Baslat / Durdur (Alt+Space)">
+              <span class="voice-indicator" aria-hidden="true">
+                <span class="vw-bar"></span>
+                <span class="vw-bar"></span>
+                <span class="vw-bar"></span>
+              </span>
+              <span id="btnVoiceLabel" class="dock-voice-label">BAŞLAT</span>
+            </button>
+
+            <button id="btnMicMute" class="dock-icon-btn" title="Mikrofonu Kapat / Ac" aria-label="Mikrofonu Kapat veya Ac">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+              <span id="btnMicMuteLabel" class="sr-only">MİKROFONU KAPAT</span>
+            </button>
+
+            <span class="dock-sep" aria-hidden="true"></span>
+
+            <form id="textCommandForm" class="dock-form">
+              <input
+                id="textCommandInput"
+                type="text"
+                placeholder="JARVIS'e komut ver..."
+                autocomplete="off"
+                aria-label="Komut girisi"
+              />
+              <button id="btnClassicTtsTest" type="button" class="dock-icon-btn" title="Turkce Ses Testi" aria-label="Turkce Ses Testi">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </button>
+              <button type="submit" class="dock-send-btn" title="Komutu Gonder" aria-label="Komutu Gonder">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/><polyline points="13 6 19 12 13 18"/></svg>
+              </button>
+            </form>
+          </div>
+          <div class="dock-shortcuts" aria-hidden="true">Alt+Space · Ctrl+Shift+J · Ctrl+Shift+X</div>
+        </div>
+      </section>
+
+      <!-- SMART EXPANDABLE INTELLIGENCE DRAWER (Right Edge: 48px Rail -> 360px Smoked Optical Glass Drawer) -->
+      <aside id="intelDrawerShell" class="intel-shell" aria-label="Istihbarat Cekmecesi">
+        <!-- Expandable 360px Smoked Glass Panel -->
+        <div id="intelDrawerPanel" class="intel-panel" aria-hidden="true">
+          <div class="intel-panel-inner">
+          <div class="intel-panel-header">
+            <span id="drawerTitle" class="intel-title">SOHBET AKIŞI</span>
+            <div class="intel-header-actions">
+              <button id="btnClearFeed" class="ghost-micro-btn" title="Sohbet ve Aksiyon Gecmisini Temizle">TEMİZLE</button>
+              <button id="btnPinDrawer" class="av-icon-btn small" title="Cekmeceyi Sabitle" aria-label="Cekmeceyi Sabitle" aria-pressed="false">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>
+              </button>
+              <button id="btnCloseDrawer" class="av-icon-btn small" title="Cekmeceyi Kapat" aria-label="Cekmeceyi Kapat">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <!-- TAB 1: CHAT -->
+          <div id="tabChat" class="tab-pane active">
+            <div id="chatLog" class="chat-log"></div>
+          </div>
+
+          <!-- TAB 2: ACTIONS TERMINAL -->
+          <div id="tabActions" class="tab-pane">
+            <div id="actionLog" class="action-log"></div>
+            <div id="timersBox" class="timers-box hidden">
+              <div class="micro-heading">AKTİF ZAMANLAYICILAR</div>
+              <div id="timersList" class="timers-list"></div>
+            </div>
+          </div>
+
+          <!-- TAB 3: EXPLICIT MEMORY & ROUTINES -->
+          <div id="tabMemory" class="tab-pane memory-pane">
+            <div class="mem-block">
+              <div class="mem-block-head">
+                <span class="micro-heading">PROGRAMLAR & RUTİNLER</span>
+                <button id="btnToggleAddRoutine" class="ghost-micro-btn">+ EKLE</button>
+              </div>
+              <form id="addRoutineForm" class="inline-form hidden">
+                <input id="inpRoutineTitle" type="text" placeholder="Baslik (or. TikTok Serisi)" />
+                <input id="inpRoutineMsg" type="text" placeholder="Mesaj (or. TikTok serinizi unutmayin)" required />
+                <div class="inline-form-row">
+                  <select id="selRoutineTrigger">
+                    <option value="on_startup_daily">Gunde Ilk Acilista</option>
+                    <option value="on_every_startup">Her Acilista</option>
+                    <option value="daily_time">Her Gun Saatli</option>
+                  </select>
+                  <input id="inpRoutineTime" type="time" value="09:00" class="hidden" />
+                  <button type="submit" class="accent-micro-btn">KAYDET</button>
+                </div>
+              </form>
+              <div id="routinesList" class="mem-list"></div>
+            </div>
+
+            <div class="mem-block">
+              <div class="mem-block-head">
+                <span class="micro-heading">AÇIK İZİNLİ KAYITLI BİLGİLER</span>
+                <button id="btnToggleAddFact" class="ghost-micro-btn">+ EKLE</button>
+              </div>
+              <form id="addFactForm" class="inline-form hidden">
+                <input id="inpFactKey" type="text" placeholder="Konu (or. Tercih)" required />
+                <input id="inpFactValue" type="text" placeholder="Bilgi icerigi..." required />
+                <button type="submit" class="accent-micro-btn">BİLGİYİ KAYDET</button>
+              </form>
+              <div id="factsList" class="mem-list"></div>
+            </div>
+          </div>
+
+          <!-- TAB 4: FLIGHT DECK / CORE CONTROL -->
+          <div id="tabControls" class="tab-pane controls-pane">
+            <div class="fd-section">
+              <label class="micro-heading">YAPAY ZEKA MOTORU</label>
+              <div class="segmented" id="engineSwitch">
+                <button data-engine="live" class="seg-btn active">GEMINI 4 LIVE</button>
+                <button data-engine="classic" class="seg-btn">KLASİK TTS</button>
+              </div>
+            </div>
+
+            <div class="fd-section">
+              <label class="micro-heading">KONUŞMA KİŞİLİĞİ</label>
+              <div class="segmented" id="personaSwitch">
+                <button data-persona="classic_jarvis" class="seg-btn active">KLASİK JARVIS</button>
+                <button data-persona="casual_turkish" class="seg-btn">SAMİMİ</button>
+              </div>
+            </div>
+
+            <div class="fd-section">
+              <label class="micro-heading">KONTROL YETKİSİ</label>
+              <div class="segmented" id="controlModeSwitch">
+                <button data-control="full_autonomous" class="seg-btn active">TAM OTONOM</button>
+                <button data-control="smart_confirm" class="seg-btn">ONAYLI MOD</button>
+              </div>
+            </div>
+
+            <div class="fd-divider"></div>
+
+            <label class="fd-toggle-row" for="chkLiveVision">
+              <div class="fd-toggle-copy">
+                <span class="fd-toggle-title">Canlı Ekran Görüşü</span>
+                <span class="fd-toggle-sub">Oturumda ekran karelerini akışa gönderir</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkLiveVision" />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+
+            <label class="fd-toggle-row" for="chkWakeWord">
+              <div class="fd-toggle-copy">
+                <span class="fd-toggle-title">Sıfır-Token Uyandırma</span>
+                <span class="fd-toggle-sub">Yerel ONNX "Hey Jarvis / Jarvis" algılayıcı</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkWakeWord" checked />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+
+            <div class="fd-divider"></div>
+
+            <div class="fd-status-block">
+              <div class="micro-heading">GİZLİLİK & RUTİN DURUMU</div>
+              <div class="fd-kv">
+                <span class="fd-k">KAMERA</span>
+                <span id="cameraPrivacyBadge" class="fd-v">KİLİTLİ · ONAY ZORUNLU</span>
+              </div>
+              <div class="fd-kv">
+                <span class="fd-k">BRİFİNG</span>
+                <span id="nextRoutineStrip" class="fd-v">Programlı brifing yok</span>
+              </div>
+            </div>
+          </div>
+          </div>
+        </div>
+
+        <!-- 48px Sleek Vertical Icon Rail (Always visible on right edge) -->
+        <nav class="intel-rail" role="tablist" aria-label="Istihbarat Sekmeleri">
+          <button class="rail-btn tab-btn active" data-tab="chat" role="tab" title="Sohbet Akisi" aria-label="Sohbet Akisi">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+            <span class="rail-dot" id="dotChat" aria-hidden="true"></span>
+          </button>
+          <button class="rail-btn tab-btn" data-tab="actions" role="tab" title="Aksiyon Terminali" aria-label="Aksiyon Terminali">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>
+            <span class="rail-dot" id="dotActions" aria-hidden="true"></span>
+          </button>
+          <button class="rail-btn tab-btn" data-tab="memory" role="tab" title="Hafiza ve Rutinler" aria-label="Hafiza ve Rutinler">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>
+          </button>
+          <button class="rail-btn tab-btn" data-tab="controls" role="tab" title="Cekirdek Kontrolu (Flight Deck)" aria-label="Cekirdek Kontrolu">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+          </button>
+        </nav>
+      </aside>
+    </main>
+
+    <!-- AVIONICS CRITICAL CONFIRMATION PROTOCOL OVERLAY -->
+    <div id="confirmCard" class="confirm-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+      <div class="confirm-card">
+        <span class="corner-mark cm-tl crimson" aria-hidden="true"></span>
+        <span class="corner-mark cm-tr crimson" aria-hidden="true"></span>
+        <span class="corner-mark cm-bl crimson" aria-hidden="true"></span>
+        <span class="corner-mark cm-br crimson" aria-hidden="true"></span>
+        <div class="confirm-top-stripe" aria-hidden="true"></div>
+        <div class="confirm-badge">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+          <span>KRİTİK PROTOKOL // ONAY BEKLENİYOR</span>
+        </div>
+        <h3 id="confirmTitle">Onay Gerekli</h3>
+        <p id="confirmDetail" class="confirm-detail"></p>
+        <pre id="confirmPreview" class="confirm-preview"></pre>
+        <div class="confirm-voice-tip">Butonları kullanabilir veya sesle <b>"Onayla"</b> / <b>"İptal"</b> diyebilirsiniz.</div>
+        <div class="confirm-actions">
+          <button id="btnConfirmCancel" class="av-btn av-btn-ghost">İPTAL ET</button>
+          <button id="btnConfirmApprove" class="av-btn av-btn-crimson">ONAYLA VE ÇALIŞTIR</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4-TAB PRECISION ENGINEERING SETTINGS MODAL -->
+  <div id="settingsModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-label="Sistem Ayarlari">
+    <div class="modal-card">
+      <span class="corner-mark cm-tl" aria-hidden="true"></span>
+      <span class="corner-mark cm-tr" aria-hidden="true"></span>
+      <span class="corner-mark cm-bl" aria-hidden="true"></span>
+      <span class="corner-mark cm-br" aria-hidden="true"></span>
+
+      <div class="modal-header">
+        <div>
+          <div class="modal-eyebrow">J.A.R.V.I.S. // MK.IX SİSTEM YAPILANDIRMASI</div>
+          <h2>PRECISION AVIONICS KONTROL PANELİ</h2>
+        </div>
+        <button id="btnCloseSettings" class="av-icon-btn danger" aria-label="Ayarlari Kapat">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+
+      <div class="modal-tabs" role="tablist">
+        <button type="button" class="m-tab-btn active" data-mtab="ai" role="tab">YAPAY ZEKA & SES</button>
+        <button type="button" class="m-tab-btn" data-mtab="mic" role="tab">UYANDIRMA & MİKROFON</button>
+        <button type="button" class="m-tab-btn" data-mtab="auto" role="tab">OTONOM KONTROL</button>
+        <button type="button" class="m-tab-btn" data-mtab="sys" role="tab">SİSTEM & BAŞLANGIÇ</button>
+      </div>
+
+      <div class="modal-body">
+        <!-- TAB AI -->
+        <div id="mtabAi" class="m-tab-pane active">
+          <div class="form-group api-box">
+            <label for="inpApiKey">GEMINI API ANAHTARI (GOOGLE AI STUDIO)</label>
+            <div class="api-row">
+              <input id="inpApiKey" type="password" placeholder="AIzaSy... (Degistirmek istemiyorsaniz bos birakin)" />
+              <button id="btnGetApiKey" type="button" class="av-btn av-btn-ghost">ANAHTAR AL</button>
+            </div>
+            <small id="apiKeyStatusText" class="hint-text">Durum kontrol ediliyor...</small>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="selEngineMode">VARSAYILAN MOTOR</label>
+              <select id="selEngineMode">
+                <option value="live">Canli Ses & Gorus (Gemini 4 Live)</option>
+                <option value="classic">Klasik Mod (Gemini Flash Lite + Edge-TTS)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="selLiveModel">GEMİNİ LİVE MODELİ</label>
+              <select id="selLiveModel">
+                <option value="gemini-4-live">gemini-4-live (Varsayilan — En Yeni)</option>
+                <option value="gemini-3.8-live">gemini-3.8-live</option>
+                <option value="gemini-3.8-live-extended-thinking">gemini-3.8-live-extended-thinking</option>
+                <option value="gemini-3.1-flash-live-preview">gemini-3.1-flash-live-preview</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="selThinkingLevel">DÜŞÜNME SEVİYESİ</label>
+              <select id="selThinkingLevel">
+                <option value="minimal">Minimal (En Hizli — ~0.39s Ses)</option>
+                <option value="low">Low (Dengeli Akil Yurutme)</option>
+                <option value="medium">Medium (Derin Cok Adimli Analiz)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="inpAutoStandby">SESSİZLİKTE BEKLEME (SN, 0=KAPALI)</label>
+              <input id="inpAutoStandby" type="number" min="0" max="600" value="90" />
+            </div>
+
+            <div class="form-group">
+              <label for="selPersona">KONUŞMA KİŞİLİĞİ</label>
+              <select id="selPersona">
+                <option value="classic_jarvis">Klasik JARVIS ("Efendim" hitapli)</option>
+                <option value="casual_turkish">Samimi & Gunluk Turkce</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="selLiveVoice">CANLI MOD SESİ (GEMİNİ LİVE)</label>
+              <select id="selLiveVoice">
+                <option value="Charon">Charon (Tok Erkek — JARVIS Onerilen)</option>
+                <option value="Orus">Orus (Net Otoriter Erkek)</option>
+                <option value="Fenrir">Fenrir (Derin Erkek)</option>
+                <option value="Aoede">Aoede (Gemini 4 Genisletilmis Ses)</option>
+                <option value="Puck">Puck (Dinamik)</option>
+                <option value="Kore">Kore (Kadin)</option>
+                <option value="Zephyr">Zephyr (Yumusak)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="selEdgeVoice">KLASİK & RUTİN SESİ (EDGE-TTS)</label>
+              <select id="selEdgeVoice">
+                <option value="tr-TR-AhmetNeural">tr-TR-AhmetNeural (Turkce Erkek)</option>
+                <option value="tr-TR-EmelNeural">tr-TR-EmelNeural (Turkce Kadin)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB WAKE & MIC -->
+        <div id="mtabMic" class="m-tab-pane">
+          <div class="setting-block">
+            <label class="setting-toggle-row" for="chkWakeWordModal">
+              <div class="setting-copy">
+                <span class="setting-title">"Jarvis" Sıfır-Token Çevrimdışı Uyandırma (ONNX)</span>
+                <span class="setting-desc">Bekleme modundayken token harcamadan yerel ONNX motoruyla "Hey Jarvis / Jarvis" seslenişini algılar ve sohbeti başlatır.</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkWakeWordModal" checked />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+            <div class="form-group slider-group">
+              <label for="rngWakeSens">UYANDIRMA HASSASİYETİ <span id="lblWakeSens" class="mono-val">0.35</span></label>
+              <input id="rngWakeSens" class="av-range" type="range" min="0.15" max="0.80" step="0.05" value="0.35" />
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label class="setting-toggle-row" for="chkMicMuteHotkeyEnabled">
+              <div class="setting-copy">
+                <span class="setting-title">Mikrofon Kapatma Global Kısayolu (Varsayılan: Kapalı)</span>
+                <span class="setting-desc">Aktif ederseniz asagidaki tus kombinasyonu bilgisayarinizin herhangi bir yerinden JARVIS mikrofonunu aninda kapatip acar.</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkMicMuteHotkeyEnabled" />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+            <div class="api-row" style="margin-top:10px;">
+              <input id="inpMicMuteHotkey" type="text" readonly value="CommandOrControl+Shift+M" />
+              <button id="btnRecordHotkey" type="button" class="av-btn av-btn-ghost">TUŞ ATA</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB AUTONOMOUS -->
+        <div id="mtabAuto" class="m-tab-pane">
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="selControlMode">KONTROL YETKİ SEVİYESİ</label>
+              <select id="selControlMode">
+                <option value="full_autonomous">Tam Otonom (Stark Modu — Onaysiz Hizli Kontrol)</option>
+                <option value="smart_confirm">Akilli Onayli Mod (Kritik Islemlerde Sor)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="inpMaxSteps">OTONOM GÖREV MAX ADIM (1-40)</label>
+              <input id="inpMaxSteps" type="number" min="1" max="40" value="20" />
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label class="setting-toggle-row" for="chkProtectPower">
+              <div class="setting-copy">
+                <span class="setting-title">Otonom Modda Güç Koruması</span>
+                <span class="setting-desc">Tam otonom modda bile PC kapatma veya yeniden başlatma öncesinde onay ister. Kamera erişimi her modda daima onay gerektirir.</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkProtectPower" />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+        </div>
+
+        <!-- TAB SYSTEM & STARTUP -->
+        <div id="mtabSys" class="m-tab-pane">
+          <!-- LIVE THEME SELECTOR CARDS -->
+          <div class="setting-block theme-picker-block">
+            <div class="micro-heading">ARAYÜZ TEMASI</div>
+            <p class="setting-desc">Değişiklik sayfa yenilenmeden 3D çekirdek ve tüm arayüzde anlık olarak uygulanır.</p>
+            <div class="theme-cards" id="themeSelector" role="radiogroup" aria-label="Arayüz Teması">
+              <button type="button" class="theme-card active" data-theme-choice="titanium" role="radio" aria-checked="true">
+                <div class="theme-card-top">
+                  <span class="theme-card-title">Monokrom Titanyum</span>
+                  <span class="theme-card-tag">VARSAYILAN</span>
+                </div>
+                <div class="theme-card-desc">SpaceX / Leica Cerrahi Beyaz & Platin</div>
+                <div class="theme-swatch-strip" aria-hidden="true">
+                  <span class="swatch sw-ti-1"></span>
+                  <span class="swatch sw-ti-2"></span>
+                  <span class="swatch sw-ti-3"></span>
+                  <span class="swatch sw-ti-4"></span>
+                </div>
+              </button>
+
+              <button type="button" class="theme-card" data-theme-choice="stark_gold" role="radio" aria-checked="false">
+                <div class="theme-card-top">
+                  <span class="theme-card-title">Stark Tungsten Gold</span>
+                  <span class="theme-card-tag">NÖRAL MATRİS</span>
+                </div>
+                <div class="theme-card-desc">Obsidyen & J.A.R.V.I.S. Altın Nöral Matris</div>
+                <div class="theme-swatch-strip" aria-hidden="true">
+                  <span class="swatch sw-au-1"></span>
+                  <span class="swatch sw-au-2"></span>
+                  <span class="swatch sw-au-3"></span>
+                  <span class="swatch sw-au-4"></span>
+                </div>
+              </button>
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label class="setting-toggle-row" for="chkLaunchAtStartup">
+              <div class="setting-copy">
+                <span class="setting-title">Windows Başlangıcında Otomatik Başlat</span>
+                <span class="setting-desc">Varsayılan olarak kapalıdır. Açtığınızda Windows oturumunuz açıldığında JARVIS otomatik başlar ve kayıtlı açılış brifinglerinizi okur.</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkLaunchAtStartup" />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+
+          <div class="form-grid">
+            <div class="form-group">
+              <label for="inpCity">HAVA DURUMU ŞEHRİ</label>
+              <input id="inpCity" type="text" placeholder="Istanbul" />
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label class="setting-toggle-row" for="chkSfx">
+              <div class="setting-copy">
+                <span class="setting-title">Aviyonik Arayüz Ses Efektleri</span>
+                <span class="setting-desc">Başlatma, dinleme ve kritik onay protokolleri için hassas ses sinyalleri.</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkSfx" checked />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <button id="btnCancelSettings" class="av-btn av-btn-ghost">VAZGEÇ</button>
+        <button id="btnSaveSettings" class="av-btn av-btn-primary">KAYDET VE UYGULA</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="../../node_modules/onnxruntime-web/dist/ort.wasm.min.js"></script>
+  <script src="./js/arc-reactor.js"></script>
+  <script src="./js/audio-engine.js"></script>
+  <script src="./js/wake-word-engine.js"></script>
+  <script src="./js/panels.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
