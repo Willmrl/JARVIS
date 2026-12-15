@@ -184,8 +184,9 @@ class MemoryStore {
       triggered: false,
       createdAt: new Date().toISOString(),
     };
-    this.state.reminders.push(reminder);
-    this._save();
+    const reminders = [...this.state.reminders, reminder];
+    this._save({ ...this.state, reminders });
+    this.state.reminders = reminders;
     return reminder;
   }
 
@@ -193,11 +194,18 @@ class MemoryStore {
     return this.state.reminders.filter((r) => !r.triggered);
   }
 
+  cancelReminder(id) {
+    const reminders = this.state.reminders.filter(r => r.id !== id || r.triggered);
+    this._save({ ...this.state, reminders });
+    this.state.reminders = reminders;
+  }
+
   markReminderTriggered(id) {
     const target = this.state.reminders.find((r) => r.id === id);
     if (target) {
+      const reminders = this.state.reminders.map(r => r === target ? { ...r, triggered: true } : r);
+      this._save({ ...this.state, reminders });
       target.triggered = true;
-      this._save();
     }
     return target;
   }

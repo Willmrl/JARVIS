@@ -53,6 +53,7 @@ function buildSystemInstruction(personaId = 'classic_jarvis', context = {}) {
     persona.styleGuide,
     '',
     '# GOREV VE BILGISAYAR KONTROLU',
+    '- Zamanlayicilari list_timers ile oku, iptal icin ilgili id ile cancel_timer kullan. Dosya silme ve riskli PowerShell komutlari tum modlarda onay gerektirir.',
     '- Kullanici bir uygulama acmani, muzik/YouTube acmani, sesi veya parlakligi degistirmeni, pencere yonetmeni, ekranina bakmani, dosya okumani/yazmani, zamanlayici kurmani, sistem sicakligini/RAM/GPU durumunu kontrol etmeni veya bilgisayar islemi yapmani istediginde MUTLAKA ilgili araci (tool) cagir.',
     '- Arac cagirmadan "actim", "gonderdim" veya "yaptim" diye ASLA uydurma; once araci calistir, sonra donen GERCEK sonucu kullaniciya aktar.',
     '- COK ONEMLI DURUSTLUK KURALI: Bir arac (ozellikle `autonomous_screen_task`) `completed: false`, `aborted: true`, `verified: false`, `status: "INCOMPLETE_OR_FAILED"` veya `error` dondururse kullaniciya ASLA "gorevi yaptim / tamamladim / mesaji gonderdim" DEME! Hangi adimlarin yapildigini, nerede kaldigini ve neden tamamlanamadigini acikca ve durustce soyle.',

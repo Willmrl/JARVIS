@@ -1,13 +1,45 @@
+const { execFileSync } = require('node:child_process');
+
+// Electron and the standalone Node sidecar share the Windows user's DPAPI store.
+// Pipe bytes through stdin so the key never appears in the command line.
+function transformKey(value, protect) {
+  const operation = protect ? 'Protect' : 'Unprotect';
+  const script = [
+    "$ErrorActionPreference = 'Stop'",
+    'Add-Type -AssemblyName System.Security',
+    '$inputBytes = [Convert]::FromBase64String([Console]::In.ReadToEnd())',
+    '$outputBytes = [Security.Cryptography.ProtectedData]::' + operation +
+      '($inputBytes, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)',
+    '[Console]::Write([Convert]::ToBase64String($outputBytes))',
+  ].join('; ');
+  const result = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+    input: protect ? Buffer.from(value).toString('base64') : value,
+    encoding: 'utf8', windowsHide: true, timeout: 25000,
+  }).trim();
+  if (!result) throw new Error('Windows anahtar korumasi kullanilamadi.');
+  return protect ? 'dpapi:' + result : Buffer.from(result, 'base64').toString('utf8');
+}
+
 const fs = require('fs');
 const path = require('path');
 const dotenv = require('dotenv');
+
+const VALID_CU_PROVIDERS = ['gemini', 'nvidia'];
+const DEFAULT_NVIDIA_NIM_BASE_URL = 'https://integrate.api.nvidia.com/v1';
+const DEFAULT_CU_MODEL = 'nvidia/nemotron-3.5-super-vl-120b-a12b';
 
 const DEFAULT_CONFIG = {
   engineMode: 'live', // 'live' | 'classic'
   liveModel: 'gemini-4-live',
   liveThinkingLevel: 'minimal', // 'minimal' | 'low' | 'medium'
+  liveNonBlockingEnabled: true,
   autoStandbySeconds: 90, // 0 = disabled, else 30..600
   classicModel: 'gemini-3.5-flash-lite',
+  cuProvider: 'gemini', // 'gemini' | 'nvidia'
+  nvidiaNimBaseUrl: DEFAULT_NVIDIA_NIM_BASE_URL,
+  cuModel: DEFAULT_CU_MODEL,
+  cuFastModel: '',
+  cuRpmLimit: 36,
   persona: 'classic_jarvis', // 'classic_jarvis' | 'casual_turkish'
   liveVoice: 'Charon',
   edgeVoice: 'tr-TR-AhmetNeural',
@@ -72,10 +104,16 @@ class ConfigStore {
     if (process.env.JARVIS_LIVE_MODEL) initial.liveModel = process.env.JARVIS_LIVE_MODEL;
     if (process.env.JARVIS_CLASSIC_MODEL) initial.classicModel = process.env.JARVIS_CLASSIC_MODEL;
     if (process.env.JARVIS_CITY) initial.city = process.env.JARVIS_CITY;
+    if (process.env.JARVIS_CU_PROVIDER) initial.cuProvider = process.env.JARVIS_CU_PROVIDER;
+    if (process.env.NVIDIA_NIM_BASE_URL) initial.nvidiaNimBaseUrl = process.env.NVIDIA_NIM_BASE_URL;
+    if (process.env.JARVIS_CU_MODEL) initial.cuModel = process.env.JARVIS_CU_MODEL;
+    if (process.env.JARVIS_CU_FAST_MODEL) initial.cuFastModel = process.env.JARVIS_CU_FAST_MODEL;
+    if (process.env.JARVIS_CU_RPM_LIMIT) initial.cuRpmLimit = process.env.JARVIS_CU_RPM_LIMIT;
 
     if (!fs.existsSync(this.configPath)) {
-      this._writeConfig(initial);
-      return initial;
+      const sanitizedInitial = this._sanitize(initial);
+      this._writeConfig(sanitizedInitial);
+      return sanitizedInitial;
     }
 
     try {
@@ -87,13 +125,17 @@ class ConfigStore {
         parsed.liveModel !== sanitized.liveModel ||
         parsed.launchAtStartup === undefined ||
         parsed.micMuteHotkeyEnabled === undefined ||
-        parsed.uiTheme === undefined
+        parsed.uiTheme === undefined ||
+        parsed.cuProvider === undefined ||
+        parsed.cuModel !== sanitized.cuModel ||
+        parsed.cuRpmLimit === undefined ||
+        parsed.liveNonBlockingEnabled === undefined
       ) {
         this._writeConfig(sanitized);
       }
       return sanitized;
     } catch {
-      return initial;
+      return this._sanitize(initial);
     }
   }
 
@@ -121,6 +163,16 @@ class ConfigStore {
     if (!rawClassic || /^(models\/)?gemini-2\.5-flash$/i.test(rawClassic)) {
       clean.classicModel = 'gemini-3.5-flash-lite';
     }
+    clean.liveNonBlockingEnabled = clean.liveNonBlockingEnabled !== false;
+    const rawCuProvider = typeof clean.cuProvider === 'string' ? clean.cuProvider.trim().toLowerCase() : '';
+    clean.cuProvider = VALID_CU_PROVIDERS.includes(rawCuProvider) ? rawCuProvider : 'gemini';
+    const rawBaseUrl = typeof clean.nvidiaNimBaseUrl === 'string' ? clean.nvidiaNimBaseUrl.trim() : '';
+    clean.nvidiaNimBaseUrl = (rawBaseUrl || DEFAULT_NVIDIA_NIM_BASE_URL).replace(/\/+$/, '');
+    const rawCuModel = typeof clean.cuModel === 'string' ? clean.cuModel.trim() : '';
+    clean.cuModel = rawCuModel || DEFAULT_CU_MODEL;
+    clean.cuFastModel = typeof clean.cuFastModel === 'string' ? clean.cuFastModel.trim() : '';
+    const rawRpm = Number(clean.cuRpmLimit);
+    clean.cuRpmLimit = Number.isFinite(rawRpm) ? Math.max(1, Math.min(120, Math.round(rawRpm))) : 36;
     if (typeof clean.city !== 'string' || !clean.city.trim()) clean.city = 'Istanbul';
     clean.wakeWordEnabled = Boolean(clean.wakeWordEnabled);
     const sens = Number(clean.wakeWordSensitivity);
@@ -146,11 +198,29 @@ class ConfigStore {
     return clean;
   }
 
+  _atomicWriteFile(filePath, content) {
+    const tmpPath = `${filePath}.tmp`;
+    fs.writeFileSync(tmpPath, content, 'utf8');
+    try {
+      fs.renameSync(tmpPath, filePath);
+    } catch (err) {
+      if (err && ['EPERM', 'EBUSY', 'EACCES'].includes(err.code)) {
+        fs.writeFileSync(filePath, content, 'utf8');
+        try {
+          fs.unlinkSync(tmpPath);
+        } catch {}
+        return;
+      }
+      try {
+        fs.unlinkSync(tmpPath);
+      } catch {}
+      throw err;
+    }
+  }
+
   _writeConfig(cfg) {
     this._ensureDataDir();
-    const tmpPath = `${this.configPath}.tmp`;
-    fs.writeFileSync(tmpPath, JSON.stringify(cfg, null, 2), 'utf8');
-    fs.renameSync(tmpPath, this.configPath);
+    this._atomicWriteFile(this.configPath, JSON.stringify(cfg, null, 2));
   }
 
   getConfig() {
@@ -169,56 +239,96 @@ class ConfigStore {
     return this.getConfig();
   }
 
-  getApiKey() {
+  _getEnvSecret(envName, cacheProp) {
     this._loadEnv();
-    return (process.env.GEMINI_API_KEY || '').trim();
+    const stored = (process.env[envName] || '').trim();
+    if (!stored.startsWith('dpapi:')) return stored;
+    if (this[cacheProp]?.stored === stored) return this[cacheProp].key;
+    try {
+      const key = transformKey(stored.slice(6), false);
+      this[cacheProp] = { stored, key };
+      return key;
+    } catch {
+      // A copied .env from another Windows account must not prevent startup.
+      return '';
+    }
   }
 
-  setApiKey(apiKey) {
+  _setEnvSecret(envName, apiKey, cacheProp) {
     const cleanKey = String(apiKey || '').trim();
-    process.env.GEMINI_API_KEY = cleanKey;
+    const stored = cleanKey && process.platform === 'win32' ? transformKey(cleanKey, true) : cleanKey;
 
     let lines = [];
     if (fs.existsSync(this.envPath)) {
       lines = fs.readFileSync(this.envPath, 'utf8').split(/\r?\n/);
     }
 
+    const pattern = new RegExp(`^\\s*${envName}\\s*=`);
     let found = false;
     const updated = lines
       .filter((line, idx) => !(idx === lines.length - 1 && line === ''))
       .map((line) => {
-        if (/^\s*GEMINI_API_KEY\s*=/.test(line)) {
+        if (pattern.test(line)) {
           found = true;
-          return `GEMINI_API_KEY=${cleanKey}`;
+          return `${envName}=${stored}`;
         }
         return line;
       });
 
     if (!found) {
-      updated.unshift(`GEMINI_API_KEY=${cleanKey}`);
+      updated.unshift(`${envName}=${stored}`);
     }
 
-    fs.writeFileSync(this.envPath, `${updated.join('\n')}\n`, 'utf8');
+    this._atomicWriteFile(this.envPath, `${updated.join('\n')}\n`);
+    this[cacheProp] = { stored, key: cleanKey };
+    process.env[envName] = stored;
     return this.getPublicState();
   }
 
-  getMaskedApiKey() {
-    const key = this.getApiKey();
+  _maskSecret(key) {
     if (!key) return '';
     if (key.length <= 10) return '****';
     return `${key.slice(0, 6)}...${key.slice(-4)}`;
   }
 
+  getApiKey() {
+    return this._getEnvSecret('GEMINI_API_KEY', '_keyCache');
+  }
+
+  setApiKey(apiKey) {
+    return this._setEnvSecret('GEMINI_API_KEY', apiKey, '_keyCache');
+  }
+
+  getMaskedApiKey() {
+    return this._maskSecret(this.getApiKey());
+  }
+
+  getNvidiaApiKey() {
+    return this._getEnvSecret('NVIDIA_API_KEY', '_nvidiaKeyCache');
+  }
+
+  setNvidiaApiKey(apiKey) {
+    return this._setEnvSecret('NVIDIA_API_KEY', apiKey, '_nvidiaKeyCache');
+  }
+
+  getMaskedNvidiaApiKey() {
+    return this._maskSecret(this.getNvidiaApiKey());
+  }
+
   getPublicState() {
     const key = this.getApiKey();
+    const nvidiaKey = this.getNvidiaApiKey();
     return {
       ...this.getConfig(),
       hasApiKey: Boolean(key),
-      maskedApiKey: this.getMaskedApiKey(),
+      maskedApiKey: this._maskSecret(key),
+      hasNvidiaApiKey: Boolean(nvidiaKey),
+      maskedNvidiaApiKey: this._maskSecret(nvidiaKey),
       availableLiveModels: VALID_LIVE_MODELS,
       availableLiveVoices: VALID_LIVE_VOICES,
       availableEdgeVoices: VALID_EDGE_VOICES,
       availableUiThemes: VALID_UI_THEMES,
+      availableCuProviders: VALID_CU_PROVIDERS,
     };
   }
 }
@@ -230,4 +340,7 @@ module.exports = {
   VALID_LIVE_VOICES,
   VALID_EDGE_VOICES,
   VALID_UI_THEMES,
+  VALID_CU_PROVIDERS,
+  DEFAULT_NVIDIA_NIM_BASE_URL,
+  DEFAULT_CU_MODEL,
 };

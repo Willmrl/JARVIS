@@ -434,6 +434,15 @@
             <small id="apiKeyStatusText" class="hint-text">Durum kontrol ediliyor...</small>
           </div>
 
+          <div class="form-group api-box">
+            <label for="inpNvidiaApiKey">NVIDIA NIM API ANAHTARI (OTONOM EKRAN AJANI)</label>
+            <div class="api-row">
+              <input id="inpNvidiaApiKey" type="password" placeholder="nvapi-... (Degistirmek istemiyorsaniz bos birakin)" />
+              <button id="btnGetNvidiaApiKey" type="button" class="av-btn av-btn-ghost">ANAHTAR AL</button>
+            </div>
+            <small id="nvidiaApiKeyStatusText" class="hint-text">Durum kontrol ediliyor...</small>
+          </div>
+
           <div class="form-grid">
             <div class="form-group">
               <label for="selEngineMode">VARSAYILAN MOTOR</label>
@@ -550,6 +559,51 @@
               <label for="inpMaxSteps">OTONOM GÖREV MAX ADIM (1-40)</label>
               <input id="inpMaxSteps" type="number" min="1" max="40" value="20" />
             </div>
+
+            <div class="form-group">
+              <label for="selCuProvider">OTONOM EKRAN SAĞLAYICISI</label>
+              <select id="selCuProvider">
+                <option value="gemini">Gemini Flash Lite (Varsayilan)</option>
+                <option value="nvidia">NVIDIA NIM (Hibrit Qwen)</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="inpCuModel">NVIDIA NIM MODEL KİMLİĞİ (CU MODEL)</label>
+              <input id="inpCuModel" type="text" list="cuModelSuggestions" value="nvidia/nemotron-3.5-super-vl-120b-a12b" placeholder="nvidia/nemotron-3.5-super-vl-120b-a12b" />
+              <datalist id="cuModelSuggestions">
+                <option value="nvidia/nemotron-3.5-super-vl-120b-a12b"></option>
+                <option value="qwen/qwen4-35b-a3b"></option>
+              </datalist>
+            </div>
+
+            <div class="form-group">
+              <label for="inpCuFastModel">HIZLI NIM MODELİ (İSTEĞE BAĞLI)</label>
+              <input id="inpCuFastModel" type="text" placeholder="Opsiyonel hizli model" />
+            </div>
+
+            <div class="form-group">
+              <label for="inpNvidiaBaseUrl">NVIDIA NIM BASE URL</label>
+              <input id="inpNvidiaBaseUrl" type="text" value="https://integrate.api.nvidia.com/v1" placeholder="https://integrate.api.nvidia.com/v1" />
+            </div>
+
+            <div class="form-group">
+              <label for="inpCuRpmLimit">NIM RPM LİMİTİ (1-120)</label>
+              <input id="inpCuRpmLimit" type="number" min="1" max="120" value="36" />
+            </div>
+          </div>
+
+          <div class="setting-block">
+            <label class="setting-toggle-row" for="chkLiveNonBlocking">
+              <div class="setting-copy">
+                <span class="setting-title">Canlı Modda Arka Plan (NON_BLOCKING) Ekran Görevi</span>
+                <span class="setting-desc">Otonom ekran görevi yürürken Gemini Live sesli sohbetinin ve yerel araçların kesintisiz çalışmasını sağlar.</span>
+              </div>
+              <span class="av-switch">
+                <input type="checkbox" id="chkLiveNonBlocking" checked />
+                <span class="av-switch-track"><span class="av-switch-thumb"></span></span>
+              </span>
+            </label>
           </div>
 
           <div class="setting-block">

@@ -6,12 +6,12 @@
   "type": "commonjs",
   "scripts": {
     "start": "node scripts/launch-jarvis.js",
-    "start:electron": "electron .",
+    "start:electron": "node scripts/launch-jarvis.js --electron",
     "build:rust": "node scripts/build-rust.js",
     "test:rust": "node scripts/build-rust.js --test",
     "test": "node --test tests/*.test.js",
     "smoke": "node scripts/launch-jarvis.js --smoke-test",
-    "smoke:electron": "electron . --smoke-test"
+    "smoke:electron": "node scripts/launch-jarvis.js --electron --smoke-test"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

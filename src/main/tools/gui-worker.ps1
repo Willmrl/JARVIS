@@ -867,12 +867,12 @@ public static class JarvisGuiDriver {
                     DrawGridAndMarkers(gOut, outW, outH, annotateGrid || hasCrop, regLeft, regTop, regRight, regBottom, curX, curY, hasCursor, lcX, lcY, hasLastClick);
                 }
 
-                using (var ms = new MemoryStream()) {
-                    var ep = new EncoderParameters(1);
+                using (var ms = new MemoryStream())
+                using (var ep = new EncoderParameters(1)) {
                     ep.Param[0] = new EncoderParameter(System.Drawing.Imaging.Encoder.Quality, Math.Max(40L, Math.Min(96L, quality)));
                     outBmp.Save(ms, GetJpegCodec(), ep);
                     return new object[] {
-                        Convert.ToBase64String(ms.ToArray()),
+                        Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length),
                         outW, outH, sw, sh,
                         Convert.ToBase64String(fpBytes),
                         regLeft, regTop, regRight, regBottom

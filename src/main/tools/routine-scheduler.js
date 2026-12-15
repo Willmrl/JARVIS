@@ -47,28 +47,20 @@ class RoutineScheduler extends EventEmitter {
 
   checkClockRoutines() {
     const now = this.nowFn();
-    const today = getLocalDateKey(now);
-    const hhmm = getLocalTimeKey(now);
-    const weekday = now.getDay(); // 0=Sun..6=Sat
-    const routines = this.memoryStore.listRoutines();
     const fired = [];
-
-    for (const r of routines) {
-      if (!r.enabled) continue;
-      if (r.lastTriggeredDate === today) continue;
-      if (r.triggerType === 'daily_time' && r.time === hhmm) {
-        this.memoryStore.markRoutineTriggered(r.id, today);
-        fired.push(r);
-        this.emit('routine-fired', r);
-      } else if (
-        r.triggerType === 'weekly_time' &&
-        r.time === hhmm &&
-        (!Array.isArray(r.days) || r.days.length === 0 || r.days.includes(weekday))
-      ) {
-        this.memoryStore.markRoutineTriggered(r.id, today);
-        fired.push(r);
-        this.emit('routine-fired', r);
-      }
+    for (const r of this.memoryStore.listRoutines()) {
+      if (!r.enabled || !['daily_time', 'weekly_time'].includes(r.triggerType)) continue;
+      if (!/^\d{2}:\d{2}$/.test(r.time)) continue;
+      const [hours, minutes] = r.time.split(':').map(Number);
+      const due = new Date(now);
+      due.setHours(hours, minutes, 0, 0);
+      if (due > now) due.setDate(due.getDate() - 1);
+      const dateKey = getLocalDateKey(due);
+      if (now - due > 600000 || r.lastTriggeredDate === dateKey) continue;
+      if (r.triggerType === 'weekly_time' && r.days?.length && !r.days.includes(due.getDay())) continue;
+      this.memoryStore.markRoutineTriggered(r.id, dateKey);
+      fired.push(r);
+      this.emit('routine-fired', r);
     }
     return fired;
   }
@@ -82,6 +74,7 @@ class RoutineScheduler extends EventEmitter {
 
   start() {
     if (this._timer) return;
+    this.checkClockRoutines();
     this._timer = setInterval(() => {
       try {
         this.checkClockRoutines();

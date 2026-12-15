@@ -7,6 +7,8 @@ const cameraVision = require('./camera-vision');
 const filesAndWeb = require('./files-and-web');
 const { GuiController } = require('./gui-controller');
 const { AutonomousScreenAgent } = require('../ai/autonomous-agent');
+const { NvidiaNimClient } = require('../ai/nvidia-nim-client');
+const { ComputerUseBroker } = require('../ai/computer-use-broker');
 
 class ToolExecutor extends EventEmitter {
   /**
@@ -29,11 +31,13 @@ class ToolExecutor extends EventEmitter {
     this.adapters = deps.adapters || {};
 
     this.guiController = deps.guiController || new GuiController();
+    this.nvidiaClient = deps.nvidiaClient || new NvidiaNimClient({ configStore: this.configStore });
     this.autonomousAgent =
       deps.autonomousAgent ||
       new AutonomousScreenAgent({
         configStore: this.configStore,
         guiController: this.guiController,
+        nvidiaClient: this.nvidiaClient,
         captureScreen: this.adapters.captureScreenJpeg || screenVision.captureScreenJpeg,
         manageWindow: this.adapters.manageWindow || winControl.manageWindow,
         openApplication: this.adapters.openApplication || winControl.openApplication,
@@ -52,6 +56,7 @@ class ToolExecutor extends EventEmitter {
             return filesAndWeb.openExternalUrl(url, this.shell);
           }),
       });
+    this.computerUseBroker = deps.computerUseBroker || new ComputerUseBroker({ toolExecutor: this });
 
     this.pendingConfirmations = new Map();
     this.activeTimers = new Map();
@@ -204,6 +209,39 @@ class ToolExecutor extends EventEmitter {
     return null;
   }
 
+  restoreTimers() {
+    for (const reminder of this.memoryStore.getPendingReminders()) {
+      if (this.activeTimers.has(reminder.id) || !Number.isFinite(Date.parse(reminder.triggerAt))) continue;
+      this._armTimer(reminder.id, reminder.message, reminder.triggerAt);
+    }
+    this.emit('timers-updated', this.getActiveTimers());
+  }
+
+  _armTimer(id, message, endsAt) {
+    const deadline = Date.parse(endsAt);
+    const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const tick = () => {
+      const remaining = deadline - Date.now();
+      if (remaining > 0) {
+        // Recheck wall time after Windows sleep and avoid setTimeout overflow.
+        timer.handle = setTimeout(tick, Math.min(remaining, 10000));
+        timer.handle.unref();
+        return;
+      }
+      try {
+        this.memoryStore?.markReminderTriggered(id);
+      } catch {
+        timer.handle = setTimeout(tick, 5000);
+        return;
+      }
+      this.activeTimers.delete(id);
+      this.emit('timers-updated', this.getActiveTimers());
+      Promise.resolve(this.onTimerFired({ id, message, seconds })).catch(console.error);
+    };
+    const timer = { id, message, endsAt, handle: setTimeout(tick, 0) };
+    this.activeTimers.set(id, timer);
+  }
+
   getActiveTimers() {
     return Array.from(this.activeTimers.values()).map((t) => ({
       id: t.id,
@@ -222,7 +260,11 @@ class ToolExecutor extends EventEmitter {
         ? this.configStore.getConfig()
         : { controlMode: 'full_autonomous', confirmTier2: false, protectPowerInAutonomous: false };
       const isFullAuto = cfg.controlMode === 'full_autonomous';
-      const needsConfirm = ALWAYS_CONFIRM_TOOLS.has(name)
+      const riskyCommand = name === 'run_powershell_command' &&
+        /\b(remove-item|remove-itemproperty|clear-content|clear-disk|format-volume|format|diskpart|reg(?:\.exe)?\s+delete|invoke-expression|iex|stop-computer|restart-computer|shutdown|del|erase|rd|rmdir|rm|ri|sc(?:\.exe)?\s+delete)\b|-(?:enc|encodedcommand)\b/i.test(
+          String(args.command || '').replace(/[\x60'"]/g, '')
+        );
+      const needsConfirm = riskyCommand || ALWAYS_CONFIRM_TOOLS.has(name)
         ? true
         : isFullAuto
           ? name === 'system_power' && Boolean(cfg.protectPowerInAutonomous)
@@ -393,18 +435,24 @@ class ToolExecutor extends EventEmitter {
       case 'set_timer_or_reminder': {
         const seconds = Math.max(1, Math.round(Number(args.seconds || 60)));
         const message = String(args.message || 'Zamanlayici doldu').trim();
-        const id = `tmr_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
         const endsAt = new Date(Date.now() + seconds * 1000).toISOString();
-
-        const handle = setTimeout(() => {
-          this.activeTimers.delete(id);
-          this.emit('timers-updated', this.getActiveTimers());
-          this.onTimerFired({ id, message, seconds });
-        }, seconds * 1000);
-
-        this.activeTimers.set(id, { id, message, endsAt, handle });
+        const id = this.memoryStore?.addReminder(message, endsAt).id || require('crypto').randomUUID();
+        this._armTimer(id, message, endsAt);
         this.emit('timers-updated', this.getActiveTimers());
         return { scheduled: true, id, seconds, message, endsAt };
+      }
+
+      case 'list_timers':
+        return { timers: this.getActiveTimers() };
+
+      case 'cancel_timer': {
+        const timer = this.activeTimers.get(args.id);
+        if (!timer) return { cancelled: false };
+        this.memoryStore?.cancelReminder(timer.id);
+        clearTimeout(timer.handle);
+        this.activeTimers.delete(timer.id);
+        this.emit('timers-updated', this.getActiveTimers());
+        return { cancelled: true, id: timer.id };
       }
 
       case 'memory_action': {
@@ -581,6 +629,9 @@ class ToolExecutor extends EventEmitter {
   }
 
   abortAutonomousTask(reason) {
+    if (this.computerUseBroker && typeof this.computerUseBroker.abortActive === 'function') {
+      return this.computerUseBroker.abortActive(reason);
+    }
     return this.autonomousAgent ? this.autonomousAgent.abort(reason) : false;
   }
 

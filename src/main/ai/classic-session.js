@@ -49,7 +49,11 @@ class ClassicSessionManager {
 
     this.history.push({ role: 'user', parts });
     if (this.history.length > 24) {
-      this.history = this.history.slice(-24);
+      const recent = this.history.slice(-24);
+      const start = recent.findIndex(turn =>
+        turn.role === 'user' && turn.parts.some(part => part.text || part.inlineData)
+      );
+      this.history = recent.slice(start);
     }
 
     const systemInstruction = buildSystemInstruction(cfg.persona, {

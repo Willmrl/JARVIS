@@ -1,3 +1,4 @@
+mod ui_tree;
 use std::io::{self, BufRead, BufWriter, Write};
 
 use jarvis_telemetry::TelemetryCollector;
@@ -171,17 +172,27 @@ fn handle_request(
             let shot = capturer.capture_screen(&opts)?;
             Ok((serde_json::to_value(shot).map_err(|e| e.to_string())?, false))
         }
+        "get_ui_tree" => {
+            let info = get_screen_and_cursor();
+            let tree = ui_tree::start(info.screen_width as f64, info.screen_height as f64);
+            Ok((json!(ui_tree::finish(tree)), false))
+        }
         "capture_and_state" => {
             let mut opts: CaptureOptions =
                 serde_json::from_value(req.clone()).unwrap_or_default();
             let state = get_state();
             let sw = state.cursor.screen_width.max(1) as f64;
             let sh = state.cursor.screen_height.max(1) as f64;
+            let tree = if req["includeUiTree"] == true {
+                ui_tree::start(sw, sh)
+            } else {
+                None
+            };
             opts.has_cursor = true;
             opts.cursor_x = ((state.cursor.pixel_x as f64 / sw) * 1000.0).round();
             opts.cursor_y = ((state.cursor.pixel_y as f64 / sh) * 1000.0).round();
             let shot = capturer.capture_screen(&opts)?;
-            Ok((json!({ "state": state, "screenshot": shot }), false))
+            Ok((json!({ "state": state, "screenshot": shot, "uiTree": ui_tree::finish(tree) }), false))
         }
         "telemetry" => {
             let detailed = req.get("detailed").and_then(|v| v.as_bool()).unwrap_or(false);

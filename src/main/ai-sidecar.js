@@ -134,7 +134,12 @@ toolExecutor._dispatch = async (name, args) => {
   return origDispatch(name, args);
 };
 
-const liveSession = new LiveSessionManager({ configStore, memoryStore, toolExecutor });
+const liveSession = new LiveSessionManager({
+  configStore,
+  memoryStore,
+  toolExecutor,
+  computerUseBroker: toolExecutor.computerUseBroker,
+});
 const classicSession = new ClassicSessionManager({ configStore, memoryStore, toolExecutor });
 const routineScheduler = new RoutineScheduler({ memoryStore });
 
@@ -232,6 +237,7 @@ async function handleInvoke(channel, args = {}) {
           prev.liveVoice !== next.liveVoice ||
           prev.liveModel !== next.liveModel ||
           prev.liveThinkingLevel !== next.liveThinkingLevel ||
+          prev.liveNonBlockingEnabled !== next.liveNonBlockingEnabled ||
           prev.controlMode !== next.controlMode)
       ) {
         liveSession.reconnectIfActive().catch(() => {});
@@ -242,6 +248,8 @@ async function handleInvoke(channel, args = {}) {
     }
     case 'config:set-api-key':
       return configStore.setApiKey(args);
+    case 'config:set-nvidia-api-key':
+      return configStore.setNvidiaApiKey(args);
     case 'memory:get':
       return memoryStore.getSnapshot();
     case 'memory:add-fact': {
@@ -274,6 +282,9 @@ async function handleInvoke(channel, args = {}) {
     case 'routines:test':
       return routineScheduler.triggerNow(args);
     case 'routines:check-startup':
+      if (IS_SMOKE_TEST) return [];
+      toolExecutor.restoreTimers();
+      routineScheduler.start();
       return routineScheduler.checkStartupRoutines();
     case 'system:weather':
       return telemetry.getWeather(args || configStore.getConfig().city);
@@ -345,9 +356,6 @@ function cleanupAndExit() {
   process.exit(0);
 }
 
-if (!IS_SMOKE_TEST) {
-  routineScheduler.start();
-}
 
 const rl = readline.createInterface({ input: process.stdin, crlfDelay: Infinity });
 rl.on('line', async (line) => {

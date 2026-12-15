@@ -159,6 +159,16 @@ const FUNCTION_DECLARATIONS = [
     },
   },
   {
+    name: 'list_timers',
+    description: 'Aktif zamanlayicilari id, mesaj ve bitis zamani ile listele.',
+    parameters: { type: 'OBJECT', properties: {} },
+  },
+  {
+    name: 'cancel_timer',
+    description: 'Listeden secilen zamanlayiciyi id ile iptal et.',
+    parameters: { type: 'OBJECT', properties: { id: { type: 'STRING' } }, required: ['id'] },
+  },
+  {
     name: 'set_timer_or_reminder',
     description: 'Belirtilen saniye veya dakika sonrasi icin zamanlayici/hatirlatici kurar; sure dolunca bildirim ve sesli anons yapar.',
     parameters: {
@@ -371,10 +381,27 @@ const TIER2_TOOLS = new Set([
 ]);
 
 // Tools that MUST ALWAYS require explicit user approval even in full_autonomous mode
-const ALWAYS_CONFIRM_TOOLS = new Set(['capture_and_analyze_camera']);
+const ALWAYS_CONFIRM_TOOLS = new Set(['capture_and_analyze_camera', 'delete_file']);
+
+/**
+ * Returns function declarations for Gemini Live sessions, optionally marking
+ * `autonomous_screen_task` as NON_BLOCKING without mutating shared FUNCTION_DECLARATIONS.
+ */
+function getLiveFunctionDeclarations({ nonBlocking = true } = {}) {
+  return FUNCTION_DECLARATIONS.map((decl) => {
+    if (nonBlocking && decl.name === 'autonomous_screen_task') {
+      return {
+        ...decl,
+        behavior: 'NON_BLOCKING',
+      };
+    }
+    return { ...decl };
+  });
+}
 
 module.exports = {
   FUNCTION_DECLARATIONS,
   TIER2_TOOLS,
   ALWAYS_CONFIRM_TOOLS,
+  getLiveFunctionDeclarations,
 };

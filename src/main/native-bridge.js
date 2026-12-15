@@ -65,7 +65,7 @@ class RustCoreClient {
       const bootTimer = setTimeout(() => {
         reject(new Error('Rust jarvis-core baslatma zaman asimi.'));
       }, 5000);
-      if (bootTimer.unref) bootTimer.unref();
+      // Keep the caller alive until the shared worker reports readiness.
 
       const onLine = (line) => {
         const clean = line.trim();
@@ -136,7 +136,7 @@ class RustCoreClient {
         this.pending.delete(id);
         reject(new Error(`Rust komutu zaman asimina ugradi (${op})`));
       }, timeoutMs);
-      if (timer.unref) timer.unref();
+      // An outstanding request must keep a headless caller alive.
 
       this.pending.set(id, { resolve, reject, timer });
       this.proc.stdin.write(`${JSON.stringify({ id, op, ...payload })}\n`, 'utf8');

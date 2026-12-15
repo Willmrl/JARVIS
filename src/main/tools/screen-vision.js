@@ -1,7 +1,7 @@
 const electronMod = process.versions && process.versions.electron ? require('electron') : {};
 const { desktopCapturer, nativeImage, screen } = electronMod;
 const { manageWindow } = require('./windows-control');
-const { generateFastContent } = require('../ai/gemini-fast-call');
+const { generateScreenContent } = require('../ai/gemini-fast-call');
 const { getSharedRustCore } = require('../native-bridge');
 const {
   annotateBitmapBgra,
@@ -337,7 +337,7 @@ async function captureAndAnalyzeScreen({
     .filter(Boolean)
     .join('\n');
 
-  const response = await generateFastContent({
+  const response = await generateScreenContent({
     apiKey,
     model,
     contents: [

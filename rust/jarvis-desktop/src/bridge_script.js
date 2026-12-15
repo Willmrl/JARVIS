@@ -74,6 +74,7 @@
     getConfig: () => invoke('config:get'),
     updateConfig: (patch) => invoke('config:update', patch),
     setApiKey: (key) => invoke('config:set-api-key', key),
+    setNvidiaApiKey: (key) => invoke('config:set-nvidia-api-key', key),
     getMemory: () => invoke('memory:get'),
     addFact: (key, value) => invoke('memory:add-fact', { key, value }),
     deleteFact: (key) => invoke('memory:delete-fact', key),

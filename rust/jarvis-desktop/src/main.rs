@@ -511,6 +511,7 @@ fn main() {
                     return Response::builder()
                         .status(200)
                         .header(CONTENT_TYPE, mime_for_path(&file_path))
+                        .header("Cache-Control", "no-store")
                         .body(std::borrow::Cow::Owned(bytes))
                         .unwrap();
                 }

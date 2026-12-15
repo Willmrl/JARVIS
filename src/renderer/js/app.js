@@ -925,6 +925,10 @@
     document.getElementById('apiKeyStatusText').textContent = configState.hasApiKey
       ? `Kayitli Anahtar: ${configState.maskedApiKey} (degistirmek istemiyorsaniz bos birakin)`
       : 'Henuz API anahtari girilmedi. Google AI Studio\'dan ucretsiz alabilirsiniz.';
+    document.getElementById('inpNvidiaApiKey').value = '';
+    document.getElementById('nvidiaApiKeyStatusText').textContent = configState.hasNvidiaApiKey
+      ? `Kayitli Anahtar: ${configState.maskedNvidiaApiKey} (degistirmek istemiyorsaniz bos birakin)`
+      : 'Henuz NVIDIA NIM API anahtari girilmedi (yalnizca NVIDIA NIM saglayicisi secilirse gereklidir).';
     document.getElementById('selEngineMode').value = configState.engineMode;
     document.getElementById('selLiveModel').value = configState.liveModel;
     document.getElementById('selThinkingLevel').value = configState.liveThinkingLevel || 'minimal';
@@ -941,6 +945,14 @@
 
     document.getElementById('selControlMode').value = configState.controlMode || 'full_autonomous';
     document.getElementById('inpMaxSteps').value = configState.autonomousMaxSteps || 20;
+    document.getElementById('selCuProvider').value = configState.cuProvider || 'gemini';
+    document.getElementById('inpCuModel').value =
+      configState.cuModel || 'nvidia/nemotron-3.5-super-vl-120b-a12b';
+    document.getElementById('inpCuFastModel').value = configState.cuFastModel || '';
+    document.getElementById('inpNvidiaBaseUrl').value =
+      configState.nvidiaNimBaseUrl || 'https://integrate.api.nvidia.com/v1';
+    document.getElementById('inpCuRpmLimit').value = configState.cuRpmLimit ?? 36;
+    document.getElementById('chkLiveNonBlocking').checked = configState.liveNonBlockingEnabled !== false;
     document.getElementById('chkProtectPower').checked = Boolean(configState.protectPowerInAutonomous);
 
     pendingThemeSelection = configState.uiTheme === 'stark_gold' ? 'stark_gold' : 'titanium';
@@ -965,35 +977,67 @@
   document.getElementById('btnCancelSettings').onclick = cancelSettingsModal;
   document.getElementById('btnGetApiKey').onclick = () =>
     api.openExternal('https://aistudio.google.com/apikey');
+  document.getElementById('btnGetNvidiaApiKey').onclick = () =>
+    api.openExternal('https://build.nvidia.com');
 
-  document.getElementById('btnSaveSettings').onclick = async () => {
-    const newKey = document.getElementById('inpApiKey').value.trim();
-    if (newKey) {
-      await api.setApiKey(newKey);
+  const btnSaveSettings = document.getElementById('btnSaveSettings');
+  let isSavingSettings = false;
+  btnSaveSettings.onclick = async () => {
+    if (isSavingSettings) return;
+    isSavingSettings = true;
+    btnSaveSettings.disabled = true;
+    btnSaveSettings.textContent = 'KAYDEDİLİYOR...';
+    try {
+      const newKey = document.getElementById('inpApiKey').value.trim();
+      if (newKey) {
+        await api.setApiKey(newKey);
+      }
+      const newNvidiaKey = document.getElementById('inpNvidiaApiKey').value.trim();
+      if (newNvidiaKey && typeof api.setNvidiaApiKey === 'function') {
+        await api.setNvidiaApiKey(newNvidiaKey);
+      }
+      const updated = await api.updateConfig({
+        engineMode: document.getElementById('selEngineMode').value,
+        liveModel: document.getElementById('selLiveModel').value,
+        liveThinkingLevel: document.getElementById('selThinkingLevel').value,
+        autoStandbySeconds: Number(document.getElementById('inpAutoStandby').value),
+        persona: document.getElementById('selPersona').value,
+        liveVoice: document.getElementById('selLiveVoice').value,
+        edgeVoice: document.getElementById('selEdgeVoice').value,
+        wakeWordEnabled: document.getElementById('chkWakeWordModal').checked,
+        wakeWordSensitivity: Number(rngWakeSens.value),
+        micMuteHotkeyEnabled: document.getElementById('chkMicMuteHotkeyEnabled').checked,
+        micMuteHotkey: inpMicMuteHotkey.value.trim() || 'CommandOrControl+Shift+M',
+        controlMode: document.getElementById('selControlMode').value,
+        autonomousMaxSteps: Number(document.getElementById('inpMaxSteps').value) || 20,
+        cuProvider: document.getElementById('selCuProvider').value,
+        cuModel:
+          document.getElementById('inpCuModel').value.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
+        cuFastModel: document.getElementById('inpCuFastModel').value.trim(),
+        nvidiaNimBaseUrl:
+          document.getElementById('inpNvidiaBaseUrl').value.trim() || 'https://integrate.api.nvidia.com/v1',
+        cuRpmLimit: Number(document.getElementById('inpCuRpmLimit').value) || 36,
+        liveNonBlockingEnabled: document.getElementById('chkLiveNonBlocking').checked,
+        protectPowerInAutonomous: document.getElementById('chkProtectPower').checked,
+        launchAtStartup: document.getElementById('chkLaunchAtStartup').checked,
+        city: document.getElementById('inpCity').value.trim() || 'Istanbul',
+        sfxEnabled: document.getElementById('chkSfx').checked,
+        uiTheme: pendingThemeSelection,
+      });
+      syncUiWithConfig(updated);
+      settingsModal.classList.add('hidden');
+      panels.appendChat('system', 'Ayarlar kaydedildi ve uygulandi.');
+      Promise.resolve(refreshWeather(updated.city)).catch(() => {});
+    } catch (err) {
+      const msg = `Kaydetme hatasi: ${err?.message || err}`;
+      const nvidiaStatus = document.getElementById('nvidiaApiKeyStatusText');
+      if (nvidiaStatus) nvidiaStatus.textContent = msg;
+      panels.appendChat('system', msg);
+    } finally {
+      isSavingSettings = false;
+      btnSaveSettings.disabled = false;
+      btnSaveSettings.textContent = 'KAYDET VE UYGULA';
     }
-    const updated = await api.updateConfig({
-      engineMode: document.getElementById('selEngineMode').value,
-      liveModel: document.getElementById('selLiveModel').value,
-      liveThinkingLevel: document.getElementById('selThinkingLevel').value,
-      autoStandbySeconds: Number(document.getElementById('inpAutoStandby').value),
-      persona: document.getElementById('selPersona').value,
-      liveVoice: document.getElementById('selLiveVoice').value,
-      edgeVoice: document.getElementById('selEdgeVoice').value,
-      wakeWordEnabled: document.getElementById('chkWakeWordModal').checked,
-      wakeWordSensitivity: Number(rngWakeSens.value),
-      micMuteHotkeyEnabled: document.getElementById('chkMicMuteHotkeyEnabled').checked,
-      micMuteHotkey: inpMicMuteHotkey.value.trim() || 'CommandOrControl+Shift+M',
-      controlMode: document.getElementById('selControlMode').value,
-      autonomousMaxSteps: Number(document.getElementById('inpMaxSteps').value) || 20,
-      protectPowerInAutonomous: document.getElementById('chkProtectPower').checked,
-      launchAtStartup: document.getElementById('chkLaunchAtStartup').checked,
-      city: document.getElementById('inpCity').value.trim() || 'Istanbul',
-      sfxEnabled: document.getElementById('chkSfx').checked,
-      uiTheme: pendingThemeSelection,
-    });
-    syncUiWithConfig(updated);
-    settingsModal.classList.add('hidden');
-    refreshWeather(updated.city);
   };
 
   // Tier 2 & Always-Confirm Overlay

@@ -1,5 +1,17 @@
+# Dependencies & build outputs
 node_modules/
 rust/target/
+*.previous.exe
+
+# Secrets & local runtime data
 .env
+.env.*
+!.env.example
 data/
+
+# Logs, temp & OS files
 *.log
+*.tmp
+.DS_Store
+Thumbs.db
+desktop.ini

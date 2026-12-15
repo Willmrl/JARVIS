@@ -1070,6 +1070,7 @@ dependencies = [
  "jarvis-win32",
  "serde",
  "serde_json",
+ "windows",
 ]
 
 [[package]]

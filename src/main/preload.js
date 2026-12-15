@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('jarvisAPI', {
   getConfig: () => ipcRenderer.invoke('config:get'),
   updateConfig: (patch) => ipcRenderer.invoke('config:update', patch),
   setApiKey: (key) => ipcRenderer.invoke('config:set-api-key', key),
+  setNvidiaApiKey: (key) => ipcRenderer.invoke('config:set-nvidia-api-key', key),
   getMemory: () => ipcRenderer.invoke('memory:get'),
   addFact: (key, value) => ipcRenderer.invoke('memory:add-fact', { key, value }),
   deleteFact: (key) => ipcRenderer.invoke('memory:delete-fact', key),

@@ -403,7 +403,12 @@ function setupServices() {
     },
   });
 
-  liveSession = new LiveSessionManager({ configStore, memoryStore, toolExecutor });
+  liveSession = new LiveSessionManager({
+    configStore,
+    memoryStore,
+    toolExecutor,
+    computerUseBroker: toolExecutor.computerUseBroker,
+  });
   classicSession = new ClassicSessionManager({ configStore, memoryStore, toolExecutor });
   routineScheduler = new RoutineScheduler({ memoryStore });
 
@@ -496,7 +501,6 @@ function setupServices() {
   liveSession.on('turn-complete', (tr) => sendToRenderer('live:turn-complete', tr));
 
   if (!IS_SMOKE_TEST) {
-    routineScheduler.start();
     // Pre-warm persistent Win32 GUI worker in background so first task has 0ms cold start
     setTimeout(() => {
       toolExecutor?.guiController?.warmup?.().catch(() => {});
@@ -578,6 +582,7 @@ function registerIpc() {
         prev.liveVoice !== next.liveVoice ||
         prev.liveModel !== next.liveModel ||
         prev.liveThinkingLevel !== next.liveThinkingLevel ||
+        prev.liveNonBlockingEnabled !== next.liveNonBlockingEnabled ||
         prev.controlMode !== next.controlMode)
     ) {
       liveSession.reconnectIfActive().catch(() => {});
@@ -588,6 +593,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('config:set-api-key', (_e, key) => configStore.setApiKey(key));
+  ipcMain.handle('config:set-nvidia-api-key', (_e, key) => configStore.setNvidiaApiKey(key));
   ipcMain.handle('memory:get', () => memoryStore.getSnapshot());
   ipcMain.handle('memory:add-fact', (_e, { key, value }) => {
     const saved = memoryStore.rememberFact(key, value);
@@ -806,7 +812,9 @@ app.whenReady().then(async () => {
   mainWindow.webContents.once('did-finish-load', () => {
     setTimeout(() => {
       try {
-        routineScheduler?.checkStartupRoutines();
+        toolExecutor.restoreTimers();
+        routineScheduler.start();
+        routineScheduler.checkStartupRoutines();
       } catch {}
     }, 3500);
   });

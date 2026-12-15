@@ -7,5 +7,6 @@ edition.workspace = true
 jarvis-win32 = { path = "../jarvis-win32" }
 jarvis-vision = { path = "../jarvis-vision" }
 jarvis-telemetry = { path = "../jarvis-telemetry" }
+windows = { version = "0.61", features = ["Win32_System_Com", "Win32_UI_Accessibility", "Win32_UI_WindowsAndMessaging"] }
 serde.workspace = true
 serde_json.workspace = true

@@ -1,6 +1,6 @@
 const { spawn } = require('child_process');
 const path = require('path');
-const { resolveRustCoreBinary } = require('../native-bridge');
+const { getSharedRustCore } = require('../native-bridge');
 
 const WORKER_SCRIPT_PATH = path.join(__dirname, 'gui-worker.ps1');
 
@@ -139,21 +139,18 @@ class GuiController {
       return this.readyPromise;
     }
 
-    const rustBin = this.preferRust ? resolveRustCoreBinary() : null;
-    if (rustBin) {
+    const core = this.preferRust && getSharedRustCore();
+    if (core && core.isAvailable()) {
       this.engine = 'rust';
-      this.proc = spawn(rustBin, [], {
-        windowsHide: true,
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
-    } else {
-      this.engine = 'powershell';
-      this.proc = spawn(
-        'powershell.exe',
-        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER_SCRIPT_PATH],
-        { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
-      );
+      this.core = core;
+      return core.warmup();
     }
+    this.engine = 'powershell';
+    this.proc = spawn(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER_SCRIPT_PATH],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
+    );
     this.stdoutBuffer = '';
 
     this.readyPromise = new Promise((resolve, reject) => {
@@ -214,7 +211,9 @@ class GuiController {
   }
 
   async _send(op, payload = {}, timeoutMs = 10000) {
-    await this._ensureWorker();
+    if (this.disposed) throw new Error('GuiController kapatildi.');
+    if (!this.core) await this._ensureWorker();
+    if (this.core) return this.core.send(op, payload, timeoutMs);
     if (!this.proc || !this.proc.stdin.writable) {
       throw new Error('Win32 GUI surucusu yazilabilir degil.');
     }
@@ -236,7 +235,9 @@ class GuiController {
   async warmup() {
     if (this.disposed) return false;
     try {
-      await this._ensureWorker();
+      if (!await this._ensureWorker()) return false;
+      // Prime the PowerShell JSON pipeline and process-name cache before the first action.
+      if (this.engine === 'powershell') await this.getState();
       return true;
     } catch {
       return false;
@@ -370,9 +371,13 @@ class GuiController {
   }
 
   async captureAndState(opts = {}) {
-    const res = await this._send('capture_and_state', this._buildCapturePayload(opts), 12000);
+    const res = await this._send('capture_and_state', {
+      ...this._buildCapturePayload(opts),
+      includeUiTree: Boolean(opts.includeUiTree),
+    }, 12000);
     return {
       state: this._formatState(res.state),
+      uiTree: res.uiTree || [],
       screenshot: this._formatScreenshot(res.screenshot),
     };
   }
@@ -614,7 +619,7 @@ class GuiController {
   }
 
   async releaseAllModifiers() {
-    if (!this.proc || this.proc.killed) return { released: false };
+    if (this.disposed || (!this.core && (!this.proc || this.proc.killed))) return { released: false };
     return this._send('release_modifiers').catch(() => ({ released: false }));
   }
 

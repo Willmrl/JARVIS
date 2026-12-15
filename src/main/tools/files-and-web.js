@@ -49,12 +49,19 @@ function resolveSafePath(inputPath, dataDir = path.resolve(__dirname, '../../../
   }
 
   const resolved = path.isAbsolute(raw) ? path.resolve(raw) : path.resolve(desktopDir, raw);
-  const normResolved = resolved.toLowerCase();
-  const allowed = getAllowedRoots(dataDir);
-
-  const isAllowed = allowed.some((root) => {
-    const normRoot = root.toLowerCase();
-    return normResolved === normRoot || normResolved.startsWith(normRoot + path.sep);
+  // Check every existing component, including dangling junctions and links.
+  const isAllowed = getAllowedRoots(dataDir).some(root => {
+    const relative = path.relative(root, resolved);
+    if (path.isAbsolute(relative) || relative.split(path.sep).includes('..')) return false;
+    let current = path.parse(resolved).root;
+    for (const part of resolved.slice(current.length).split(path.sep)) {
+      current = path.join(current, part);
+      const stat = fs.lstatSync(current, { throwIfNoEntry: false });
+      if (!stat) break;
+      if (stat.isSymbolicLink()) return false;
+      if (path.relative(current, fs.realpathSync.native(current))) return false;
+    }
+    return true;
   });
 
   if (!isAllowed) {

@@ -1,20 +1,28 @@
 const { EventEmitter } = require('events');
 const { buildSystemInstruction } = require('../personas');
-const { FUNCTION_DECLARATIONS } = require('../tools/tool-declarations');
+const { getLiveFunctionDeclarations } = require('../tools/tool-declarations');
+const { ComputerUseBroker, compactAutonomousResult } = require('./computer-use-broker');
 
 class LiveSessionManager extends EventEmitter {
   /**
    * Manages bidirectional Gemini Live API sessions (default: gemini-4-live).
    */
-  constructor({ configStore, memoryStore, toolExecutor }) {
+  constructor({ configStore, memoryStore, toolExecutor, computerUseBroker = null }) {
     super();
     this.configStore = configStore;
     this.memoryStore = memoryStore;
     this.toolExecutor = toolExecutor;
+    this.computerUseBroker =
+      computerUseBroker || toolExecutor?.computerUseBroker || new ComputerUseBroker({ toolExecutor });
     this.session = null;
+    this._generation = 0;
+    this._retryCount = 0;
+    this._retryTimer = null;
+    this._connection = null;
     this.activeModel = null;
     this.isConnected = false;
     this.isConnecting = false;
+    this._nonBlockingActive = false;
     this._currentInputTranscript = '';
     this._currentOutputTranscript = '';
     this._confirmTranscriptOffset = null;
@@ -38,31 +46,43 @@ class LiveSessionManager extends EventEmitter {
     if (name !== 'autonomous_screen_task' || !result || typeof result !== 'object') {
       return result;
     }
-    const recentSteps = Array.isArray(result.history)
-      ? result.history.slice(-8).map((h) => ({
-          step: h.step,
-          action: h.action,
-          params: h.params || '',
-          status: h.status || '',
-        }))
-      : [];
-    return {
-      status: result.status || (result.completed ? 'COMPLETED_AND_VERIFIED' : 'INCOMPLETE_OR_FAILED'),
-      completed: Boolean(result.completed),
-      verified: Boolean(result.verified),
-      aborted: Boolean(result.aborted),
-      summary: result.summary || result.reason || '',
-      ...(result.missing ? { missing: result.missing } : {}),
-      ...(result.verifiedEvidence ? { verifiedEvidence: result.verifiedEvidence } : {}),
-      ...(result.incompleteWarning ? { incompleteWarning: result.incompleteWarning } : {}),
-      stepsTaken: result.stepsTaken || recentSteps.length,
-      recentSteps,
-    };
+    return compactAutonomousResult(result);
   }
 
-  async connect() {
-    if (this.isConnecting || this.isConnected) return { connected: true, model: this.activeModel };
+  connect() {
+    if (this.isConnected) return Promise.resolve({ connected: true, model: this.activeModel });
+    if (this._connection) return this._connection;
+    clearTimeout(this._retryTimer);
+    this._retryTimer = null;
+    const generation = ++this._generation;
+    this._connection = this._open(generation).finally(() => {
+      if (generation === this._generation) {
+        this._connection = null;
+        this.isConnecting = false;
+      }
+    });
+    return this._connection;
+  }
 
+  _scheduleReconnect(reason) {
+    if (this._retryTimer || this.isConnected) return;
+    if (this._retryCount >= 5 || /invalid api key|api key not valid|permission denied|unauthorized/i.test(reason)) {
+      this.disconnect();
+      return;
+    }
+    const delay = 1000 * 2 ** this._retryCount++;
+    this._retryTimer = setTimeout(() => {
+      this._retryTimer = null;
+      const attempt = this.connect();
+      const generation = this._generation;
+      attempt.catch(error => {
+        if (generation === this._generation) this._scheduleReconnect(error.message);
+      });
+    }, delay);
+    this.emit('status', { state: 'reconnecting', reason, delay });
+  }
+
+  async _open(generation) {
     const apiKey = this.configStore.getApiKey();
     if (!apiKey) {
       throw new Error('GEMINI_API_KEY bulunamadi. Lutfen Ayarlar kismindan API anahtarinizi girin.');
@@ -96,6 +116,7 @@ class LiveSessionManager extends EventEmitter {
       activeMode: 'live',
     });
 
+    const wantNonBlocking = cfg.liveNonBlockingEnabled !== false;
     const baseLiveConfig = {
       responseModalities: [Modality.AUDIO],
       speechConfig: {
@@ -110,68 +131,82 @@ class LiveSessionManager extends EventEmitter {
       systemInstruction: {
         parts: [{ text: systemText }],
       },
+    };
+
+    const buildConfigVariant = ({ useThinking, nonBlocking }) => ({
+      ...baseLiveConfig,
       tools: [
         {
-          functionDeclarations: FUNCTION_DECLARATIONS,
+          functionDeclarations: getLiveFunctionDeclarations({ nonBlocking }),
         },
       ],
+      ...(useThinking
+        ? { thinkingConfig: { thinkingLevel: cfg.liveThinkingLevel || 'minimal' } }
+        : {}),
+    });
+
+    const markConnected = (session, modelName, nonBlockingActive) => {
+      this.session = session;
+      this.activeModel = modelName;
+      this.isConnected = true;
+      this.isConnecting = false;
+      this._nonBlockingActive = Boolean(nonBlockingActive);
+      this.emit('status', {
+        state: 'connected',
+        model: modelName,
+        requestedModel: primaryModel,
+        fallbackUsed: modelName !== primaryModel,
+        nonBlockingActive: this._nonBlockingActive,
+      });
+      return { connected: true, model: modelName, nonBlockingActive: this._nonBlockingActive };
     };
 
     let lastError = null;
     for (const modelName of candidateModels) {
-      const useThinking = /^gemini-4/i.test(modelName) || /extended-thinking/i.test(modelName);
-      const liveConfig = useThinking
-        ? {
-            ...baseLiveConfig,
-            thinkingConfig: { thinkingLevel: cfg.liveThinkingLevel || 'minimal' },
-          }
-        : baseLiveConfig;
-      try {
-        const session = await this._connectSingle(ai, modelName, liveConfig);
-        this.session = session;
-        this.activeModel = modelName;
-        this.isConnected = true;
-        this.isConnecting = false;
-        this.emit('status', {
-          state: 'connected',
-          model: modelName,
-          requestedModel: primaryModel,
-          fallbackUsed: modelName !== primaryModel,
-        });
-        return { connected: true, model: modelName };
-      } catch (err) {
-        lastError = err;
-        const msg = String(err?.message || err).toLowerCase();
-        // If thinkingConfig isn't supported on this model variant, retry same model without it
-        if (useThinking && msg.includes('thinking')) {
-          try {
-            const session = await this._connectSingle(ai, modelName, baseLiveConfig);
-            this.session = session;
-            this.activeModel = modelName;
-            this.isConnected = true;
-            this.isConnecting = false;
-            this.emit('status', {
-              state: 'connected',
-              model: modelName,
-              requestedModel: primaryModel,
-              fallbackUsed: modelName !== primaryModel,
-            });
-            return { connected: true, model: modelName };
-          } catch (retryErr) {
-            lastError = retryErr;
-          }
+      if (generation !== this._generation) throw new Error('Oturum iptal edildi.');
+      const allowThinking = /^gemini-4/i.test(modelName) || /extended-thinking/i.test(modelName);
+      const variants = [{ useThinking: allowThinking, nonBlocking: wantNonBlocking }];
+      if (allowThinking) {
+        variants.push({ useThinking: false, nonBlocking: wantNonBlocking });
+      }
+      if (wantNonBlocking) {
+        variants.push({ useThinking: allowThinking, nonBlocking: false });
+        if (allowThinking) {
+          variants.push({ useThinking: false, nonBlocking: false });
         }
-        const retryMsg = String(lastError?.message || lastError).toLowerCase();
-        const isModelIssue =
-          retryMsg.includes('not found') ||
-          retryMsg.includes('not supported') ||
-          retryMsg.includes('404') ||
-          retryMsg.includes('invalid argument') ||
-          retryMsg.includes('model');
-        if (!isModelIssue) {
+      }
+
+      let modelFailedHard = false;
+      for (let vi = 0; vi < variants.length; vi++) {
+        const variant = variants[vi];
+        if (generation !== this._generation) throw new Error('Oturum iptal edildi.');
+        try {
+          const session = await this._connectSingle(ai, modelName, buildConfigVariant(variant));
+          return markConnected(session, modelName, variant.nonBlocking);
+        } catch (err) {
+          if (generation !== this._generation) throw err;
+          lastError = err;
+          const msg = String(err?.message || err).toLowerCase();
+          const isThinkingIssue = variant.useThinking && msg.includes('thinking');
+          const isNonBlockingIssue =
+            variant.nonBlocking &&
+            (msg.includes('non_blocking') || msg.includes('behavior') || msg.includes('invalid argument'));
+          if (isThinkingIssue || isNonBlockingIssue) {
+            continue;
+          }
+          const isModelIssue =
+            msg.includes('not found') ||
+            msg.includes('not supported') ||
+            msg.includes('404') ||
+            msg.includes('invalid argument') ||
+            msg.includes('model');
+          if (!isModelIssue) {
+            modelFailedHard = true;
+          }
           break;
         }
       }
+      if (modelFailedHard) break;
     }
 
     this.isConnecting = false;
@@ -181,6 +216,9 @@ class LiveSessionManager extends EventEmitter {
   }
 
   _connectSingle(ai, modelName, liveConfig) {
+    const generation = this._generation;
+    let socket;
+    let connectedAt;
     return new Promise((resolve, reject) => {
       let settled = false;
       const timeout = setTimeout(() => {
@@ -199,6 +237,7 @@ class LiveSessionManager extends EventEmitter {
               // Wait briefly for connect promise resolution
             },
             onmessage: (serverMsg) => {
+              if (generation !== this._generation || (settled && this.session !== socket)) return;
               this._handleServerMessage(serverMsg).catch((e) => {
                 const errMsg = e?.message || String(e);
                 this.emit('status', { state: 'error', error: errMsg });
@@ -215,7 +254,7 @@ class LiveSessionManager extends EventEmitter {
                 reject(new Error(msg));
                 return;
               }
-              this.emit('status', { state: 'error', error: msg });
+              if (socket && socket === this.session) this.emit('status', { state: 'error', error: msg });
             },
             onclose: (ev) => {
               const reason = ev?.reason || 'Oturum kapatildi';
@@ -225,9 +264,17 @@ class LiveSessionManager extends EventEmitter {
                 reject(new Error(`Live oturumu acilamadi: ${reason}`));
                 return;
               }
+              if (!socket || socket !== this.session || generation !== this._generation) return;
+              const closedSession = this.session;
               this.isConnected = false;
+              this._nonBlockingActive = false;
               this.session = null;
-              this.emit('status', { state: 'disconnected', reason });
+              this.computerUseBroker?.onSessionClosed?.(closedSession);
+              this._currentInputTranscript = '';
+              this._currentOutputTranscript = '';
+              if (Date.now() - connectedAt > 30000) this._retryCount = 0;
+              if ([1008, 4001, 4003].includes(ev?.code)) this.disconnect();
+              else this._scheduleReconnect(reason);
             },
           },
         })
@@ -235,6 +282,13 @@ class LiveSessionManager extends EventEmitter {
           if (!settled) {
             settled = true;
             clearTimeout(timeout);
+            if (generation !== this._generation) {
+              reject(new Error('Oturum iptal edildi.'));
+              session.close();
+              return;
+            }
+            socket = session;
+            connectedAt = Date.now();
             resolve(session);
           } else {
             try {
@@ -253,6 +307,7 @@ class LiveSessionManager extends EventEmitter {
   }
 
   async _handleServerMessage(msg) {
+    const sourceSession = this.session;
     if (!msg) return;
 
     if (msg.serverContent) {
@@ -326,8 +381,12 @@ class LiveSessionManager extends EventEmitter {
     if (msg.toolCallCancellation?.ids?.length) {
       for (const cancelledId of msg.toolCallCancellation.ids) {
         this._cancelledToolIds.add(cancelledId);
+        const brokerCancelled = this.computerUseBroker?.cancelByCallId?.(
+          cancelledId,
+          'Canli oturum tarafindan arac cagrisi iptal edildi.'
+        );
         const activeName = this._activeToolCalls.get(cancelledId);
-        if (activeName === 'autonomous_screen_task') {
+        if (!brokerCancelled && activeName === 'autonomous_screen_task') {
           if (typeof this.toolExecutor.abortAutonomousTask === 'function') {
             this.toolExecutor.abortAutonomousTask('Canli oturum tarafindan arac cagrisi iptal edildi.');
           }
@@ -342,6 +401,41 @@ class LiveSessionManager extends EventEmitter {
       const functionResponses = [];
       const executedCalls = [];
       for (const call of msg.toolCall.functionCalls) {
+        if (call.name === 'autonomous_screen_task' && this._nonBlockingActive && this.computerUseBroker) {
+          if (this._cancelledToolIds.has(call.id)) {
+            this._cancelledToolIds.delete(call.id);
+            continue;
+          }
+          const started = this.computerUseBroker.startLiveTask({
+            callId: call.id,
+            args: call.args || {},
+            session: sourceSession,
+            isSessionActive: (s) => Boolean(this.session && this.session === s && this.isConnected),
+            sendIntermediate: (resp) => {
+              if (this.session && this.session === sourceSession && this.isConnected) {
+                this.session.sendToolResponse({ functionResponses: [resp] });
+              }
+            },
+            sendFinal: (resp) => {
+              if (!this.session || this.session !== sourceSession || !this.isConnected) {
+                throw new Error('Canli oturum aktif degil.');
+              }
+              this.session.sendToolResponse({ functionResponses: [resp] });
+            },
+            onOfflineResult: ({ name, result }) => {
+              this.emit('tool-result-offline', { name, result });
+            },
+          });
+          if (!started.accepted && started.busy) {
+            functionResponses.push({
+              id: call.id,
+              name: call.name,
+              response: { result: started.result },
+            });
+          }
+          continue;
+        }
+
         this._activeToolCalls.set(call.id, call.name);
         let result;
         try {
@@ -363,7 +457,7 @@ class LiveSessionManager extends EventEmitter {
 
       if (functionResponses.length > 0) {
         let sent = false;
-        if (this.session && this.isConnected) {
+        if (this.session && this.session === sourceSession && this.isConnected) {
           try {
             this.session.sendToolResponse({ functionResponses });
             sent = true;
@@ -432,8 +526,14 @@ class LiveSessionManager extends EventEmitter {
   }
 
   disconnect() {
+    this._generation++;
+    this._connection = null;
+    clearTimeout(this._retryTimer);
+    this._retryTimer = null;
+    this._retryCount = 0;
     this._currentInputTranscript = '';
     this._currentOutputTranscript = '';
+    const closedSession = this.session;
     if (this.session) {
       try {
         this.session.close();
@@ -442,6 +542,8 @@ class LiveSessionManager extends EventEmitter {
     this.session = null;
     this.isConnected = false;
     this.isConnecting = false;
+    this._nonBlockingActive = false;
+    this.computerUseBroker?.onSessionClosed?.(closedSession);
     this.emit('status', { state: 'disconnected' });
   }
 }
