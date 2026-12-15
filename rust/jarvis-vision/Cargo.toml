@@ -1,0 +1,10 @@
+[package]
+name = "jarvis-vision"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+base64.workspace = true
+jpeg-encoder.workspace = true
+serde.workspace = true
+windows-sys.workspace = true

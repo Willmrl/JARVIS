@@ -1,0 +1,11 @@
+[package]
+name = "jarvis-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+jarvis-win32 = { path = "../jarvis-win32" }
+jarvis-vision = { path = "../jarvis-vision" }
+jarvis-telemetry = { path = "../jarvis-telemetry" }
+serde.workspace = true
+serde_json.workspace = true

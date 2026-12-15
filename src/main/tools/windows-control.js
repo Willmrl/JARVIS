@@ -1,6 +1,13 @@
 const { execFile, spawn } = require('child_process');
 const fs = require('fs');
 const path = require('path');
+const { getSharedRustCore } = require('../native-bridge');
+
+async function tryRustCore(op, payload = {}, timeoutMs = 8000) {
+  const rust = getSharedRustCore();
+  if (!rust.isAvailable()) return null;
+  return rust.send(op, payload, timeoutMs);
+}
 
 const KNOWN_INSTALL_PATHS = {
   'chrome.exe': [
@@ -157,6 +164,13 @@ async function openApplication(appName) {
   const raw = String(appName || '').trim();
   if (!raw) throw new Error('Uygulama adi belirtilmedi.');
 
+  try {
+    const nativeRes = await tryRustCore('open_app', { appName: raw }, 8000);
+    if (nativeRes && nativeRes.opened) return nativeRes;
+  } catch {
+    // Fall through to JS/PowerShell fallback below
+  }
+
   const key = normalizeTr(raw);
   const mapped = APP_ALIASES[key];
 
@@ -200,6 +214,11 @@ async function openApplication(appName) {
 async function closeApplication(processName) {
   const raw = String(processName || '').trim().replace(/\.exe$/i, '');
   if (!raw) throw new Error('Kapatilacak uygulama adi belirtilmedi.');
+
+  const rust = getSharedRustCore();
+  if (rust.isAvailable()) {
+    return rust.send('close_app', { processName: raw }, 8000);
+  }
 
   const safe = escapePsSingle(raw);
   const script = `
@@ -283,6 +302,15 @@ public class AudioController {
 
 async function controlVolume(action = 'get', level = null) {
   const act = String(action || 'get').toLowerCase();
+  try {
+    const nativeRes = await tryRustCore('volume', {
+      action: act,
+      level: Number.isFinite(Number(level)) ? Math.round(Number(level)) : 0,
+    });
+    if (nativeRes && typeof nativeRes.volume === 'number') return nativeRes;
+  } catch {
+    // Fall back to PowerShell CoreAudio below
+  }
   let cmd = '';
 
   if (act === 'set') {
@@ -327,6 +355,13 @@ async function controlMedia(action = 'play_pause') {
   const vk = map[String(action || 'play_pause').toLowerCase()];
   if (!vk) throw new Error(`Gecersiz medya eylemi: ${action}`);
 
+  try {
+    const nativeRes = await tryRustCore('media_key', { vk });
+    if (nativeRes && nativeRes.success) return { success: true, action };
+  } catch {
+    // Fall back to PowerShell keybd_event below
+  }
+
   const script = `
     Add-Type -TypeDefinition @"
     using System.Runtime.InteropServices;
@@ -360,6 +395,14 @@ async function controlBrightness(level) {
 
 async function manageWindow(action = 'list', titleQuery = '') {
   const act = String(action || 'list').toLowerCase();
+  const rust = getSharedRustCore();
+  if (rust.isAvailable()) {
+    if (act === 'list') {
+      const res = await rust.send('list_windows', {}, 5000);
+      return { windows: Array.isArray(res.windows) ? res.windows : [] };
+    }
+    return rust.send('manage_window', { action: act, titleQuery: String(titleQuery || '') }, 5000);
+  }
   if (act === 'list') {
     const script = `
       Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -ne '' } |
@@ -411,6 +454,13 @@ async function manageWindow(action = 'list', titleQuery = '') {
 
 async function systemPower(action) {
   const act = String(action || '').toLowerCase();
+  if (!['lock', 'sleep', 'restart', 'shutdown'].includes(act)) {
+    throw new Error(`Desteklenmeyen guc islemi: ${action}`);
+  }
+  const rust = getSharedRustCore();
+  if (rust.isAvailable()) {
+    return rust.send('system_power', { action: act }, 8000);
+  }
   if (act === 'lock') {
     await runPS('rundll32.exe user32.dll,LockWorkStation');
     return { executed: true, action: 'lock' };
@@ -439,6 +489,10 @@ async function runPowershellCommand(command) {
 }
 
 async function deleteToRecycleBin(filePath) {
+  const rust = getSharedRustCore();
+  if (rust.isAvailable()) {
+    return rust.send('delete_recycle', { path: filePath }, 10000);
+  }
   const safe = escapePsSingle(filePath);
   const script = `
     Add-Type -AssemblyName Microsoft.VisualBasic

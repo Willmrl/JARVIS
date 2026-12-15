@@ -1,5 +1,6 @@
 const { spawn } = require('child_process');
 const path = require('path');
+const { resolveRustCoreBinary } = require('../native-bridge');
 
 const WORKER_SCRIPT_PATH = path.join(__dirname, 'gui-worker.ps1');
 
@@ -119,13 +120,15 @@ class GuiController {
   /**
    * Persistent Win32 SendInput mouse & keyboard driver with 0..1000 DPI-independent coordinates.
    */
-  constructor() {
+  constructor({ preferRust = true } = {}) {
     this.proc = null;
     this.readyPromise = null;
     this.nextId = 1;
     this.pending = new Map();
     this.stdoutBuffer = '';
     this.disposed = false;
+    this.preferRust = Boolean(preferRust);
+    this.engine = 'uninitialized';
   }
 
   _ensureWorker() {
@@ -136,11 +139,21 @@ class GuiController {
       return this.readyPromise;
     }
 
-    this.proc = spawn(
-      'powershell.exe',
-      ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER_SCRIPT_PATH],
-      { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
-    );
+    const rustBin = this.preferRust ? resolveRustCoreBinary() : null;
+    if (rustBin) {
+      this.engine = 'rust';
+      this.proc = spawn(rustBin, [], {
+        windowsHide: true,
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+    } else {
+      this.engine = 'powershell';
+      this.proc = spawn(
+        'powershell.exe',
+        ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', WORKER_SCRIPT_PATH],
+        { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] }
+      );
+    }
     this.stdoutBuffer = '';
 
     this.readyPromise = new Promise((resolve, reject) => {

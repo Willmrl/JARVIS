@@ -1,6 +1,7 @@
 const os = require('os');
 const si = require('systeminformation');
 const { execFile } = require('child_process');
+const { getSharedRustCore } = require('../native-bridge');
 
 let prevCpuTimes = null;
 let cachedBattery = { hasBattery: false, percent: 100, isCharging: false };
@@ -56,6 +57,19 @@ function queryNvidiaGpu() {
 }
 
 async function getSystemStats({ detailed = false } = {}) {
+  // Fast native Rust path: Win32 GetSystemTimes + GlobalMemoryStatusEx + GetSystemPowerStatus + direct NVML (<1ms, zero subprocesses)
+  try {
+    const rust = getSharedRustCore();
+    if (rust.isAvailable()) {
+      const nativeStats = await rust.send('telemetry', { detailed: Boolean(detailed) }, 3000);
+      if (nativeStats && typeof nativeStats.cpuPercent === 'number') {
+        return nativeStats;
+      }
+    }
+  } catch {
+    // Fall back cleanly to Node/systeminformation below
+  }
+
   const now = Date.now();
   const fastCpu = sampleCpuPercentFast();
   const needBattery = detailed || now - lastBatteryAt > 30000;

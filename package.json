@@ -5,9 +5,13 @@
   "main": "src/main/main.js",
   "type": "commonjs",
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/launch-jarvis.js",
+    "start:electron": "electron .",
+    "build:rust": "node scripts/build-rust.js",
+    "test:rust": "node scripts/build-rust.js --test",
     "test": "node --test tests/*.test.js",
-    "smoke": "electron . --smoke-test"
+    "smoke": "node scripts/launch-jarvis.js --smoke-test",
+    "smoke:electron": "electron . --smoke-test"
   },
   "dependencies": {
     "@google/genai": "^3.9.0",

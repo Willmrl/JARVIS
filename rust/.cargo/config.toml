@@ -1,0 +1,1 @@
+# Uses rustup override toolchain `stable-x86_64-pc-windows-gnullvm` with WinGet LLVM-MinGW.

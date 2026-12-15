@@ -1,6 +1,8 @@
-const { desktopCapturer, nativeImage, screen } = require('electron');
+const electronMod = process.versions && process.versions.electron ? require('electron') : {};
+const { desktopCapturer, nativeImage, screen } = electronMod;
 const { manageWindow } = require('./windows-control');
 const { generateFastContent } = require('../ai/gemini-fast-call');
+const { getSharedRustCore } = require('../native-bridge');
 const {
   annotateBitmapBgra,
   cropBitmapRegionBgra,
@@ -42,7 +44,7 @@ async function captureScreenJpeg({
   cropRegion = null,
   guiController = null,
 } = {}) {
-  // Fast-path: persistent Win32 GDI BitBlt worker (~40ms vs ~920ms Electron desktopCapturer)
+  // Fast-path 1: guiController (Rust jarvis-core.exe GDI BitBlt + Rust annotator + Rust JPEG)
   if (guiController && typeof guiController.captureScreen === 'function') {
     try {
       const fastShot = await guiController.captureScreen({
@@ -58,12 +60,59 @@ async function captureScreenJpeg({
         return fastShot;
       }
     } catch {
-      // Fall back cleanly to Electron desktopCapturer below
+      // Fall back cleanly below
     }
+  }
+
+  // Fast-path 2: shared Rust core daemon even when guiController was not explicitly passed
+  try {
+    const rust = getSharedRustCore();
+    if (rust.isAvailable()) {
+      const hasCursor = Boolean(cursor && Number.isFinite(Number(cursor.x)) && Number.isFinite(Number(cursor.y)));
+      const hasLastClick = Boolean(lastClick && Number.isFinite(Number(lastClick.x)) && Number.isFinite(Number(lastClick.y)));
+      const hasCrop = Boolean(cropRegion && typeof cropRegion === 'object' && Number.isFinite(Number(cropRegion.x)) && Number.isFinite(Number(cropRegion.y)));
+      const s = await rust.send('capture_screen', {
+        width: Math.max(320, Math.round(Number(width) || 1600)),
+        height: Math.max(180, Math.round(Number(height) || 900)),
+        quality: Math.max(40, Math.min(96, Math.round(Number(quality) || 88))),
+        annotateGrid: Boolean(annotateGrid),
+        hasCursor,
+        cursorX: hasCursor ? Math.round(Number(cursor.x)) : 0,
+        cursorY: hasCursor ? Math.round(Number(cursor.y)) : 0,
+        hasLastClick,
+        lastClickX: hasLastClick ? Math.round(Number(lastClick.x)) : 0,
+        lastClickY: hasLastClick ? Math.round(Number(lastClick.y)) : 0,
+        hasCrop,
+        cropX: hasCrop ? Math.round(Number(cropRegion.x)) : 500,
+        cropY: hasCrop ? Math.round(Number(cropRegion.y)) : 500,
+        cropBoxW: hasCrop ? Math.round(Number(cropRegion.boxWidth ?? cropRegion.box_width) || 360) : 360,
+        cropBoxH: hasCrop ? Math.round(Number(cropRegion.boxHeight ?? cropRegion.box_height) || 360) : 360,
+      }, 12000);
+      if (s && s.base64) {
+        const fpBuf = s.diffFingerprintBase64 ? Buffer.from(s.diffFingerprintBase64, 'base64') : null;
+        return {
+          base64: s.base64,
+          mimeType: s.mimeType || 'image/jpeg',
+          width: s.width || 0,
+          height: s.height || 0,
+          rawWidth: s.rawWidth || 0,
+          rawHeight: s.rawHeight || 0,
+          screenName: 'Primary Display',
+          diffFingerprint: fpBuf ? new Uint8Array(fpBuf.buffer, fpBuf.byteOffset, fpBuf.byteLength) : null,
+          regionBounds: s.regionBounds || { left: 0, top: 0, right: 1000, bottom: 1000 },
+          annotated: Boolean(s.annotated),
+        };
+      }
+    }
+  } catch {
+    // Fall back cleanly to Electron desktopCapturer below
   }
 
   // When zooming into a cropRegion, capture at full native resolution (up to 2560x1440)
   // so small text/usernames/icons keep true pixel sharpness instead of cropping a downscaled frame.
+  if (!desktopCapturer) {
+    throw new Error('Ekran yakalama icin Rust jarvis-core veya Electron gereklidir.');
+  }
   const captureMaxW = cropRegion ? Math.max(width, 2560) : width;
   const captureMaxH = cropRegion ? Math.max(height, 1440) : height;
   const target = computeThumbnailSize(captureMaxW, captureMaxH);

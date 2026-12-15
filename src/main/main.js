@@ -24,6 +24,7 @@ const { RoutineScheduler } = require('./tools/routine-scheduler');
 const { synthesizeEdgeTts } = require('./ai/tts-service');
 const telemetry = require('./tools/system-telemetry');
 const screenVision = require('./tools/screen-vision');
+const { disposeSharedRustCore } = require('./native-bridge');
 
 const IS_SMOKE_TEST = process.argv.includes('--smoke-test');
 
@@ -820,6 +821,7 @@ app.on('will-quit', () => {
     liveSession?.disconnect();
     routineScheduler?.stop();
     toolExecutor?.dispose();
+    disposeSharedRustCore();
   } catch {}
 });
 
